@@ -463,9 +463,11 @@ async fn check_block_messages(
         // check block message and signatures in them
         let mut pub_keys = Vec::with_capacity(block.bls_msgs().len());
         let mut cids = Vec::with_capacity(block.bls_msgs().len());
-        let db = state_manager.db();
         for m in block.bls_msgs() {
-            let pk = StateManager::get_bls_public_key(db, m.from(), *base_tipset.parent_state())?;
+            let pk = state_manager
+                .get_bls_public_key(m.from(), &base_tipset)
+                .await
+                .map_err(|e| TipsetSyncerError::ResolvingAddressFromMessage(format!("{e:#}")))?;
             pub_keys.push(pk);
             cids.push(m.cid().to_bytes());
         }
@@ -535,7 +537,7 @@ async fn check_block_messages(
         })?;
         // Resolve key address for signature verification
         let key_addr = state_manager
-            .resolve_to_deterministic_address(msg.from(), &base_tipset)
+            .resolve_to_deterministic_address_uncached(msg.from(), &base_tipset)
             .await
             .map_err(|e| TipsetSyncerError::ResolvingAddressFromMessage(e.to_string()))?;
         // SecP256K1 Signature validation
@@ -729,17 +731,17 @@ mod tests {
         /// past the state load and into the per-message checks.
         fn empty_state_manager(chain_config: Arc<ChainConfig>) -> (StateManager, Tipset) {
             let db = Arc::new(MemoryDB::default());
+            let state_root = StateTree::new(&db, StateTreeVersion::V5)
+                .unwrap()
+                .flush()
+                .unwrap();
             let genesis = CachingBlockHeader::new(RawBlockHeader {
                 timestamp: 7777,
+                state_root,
                 ..Default::default()
             });
             let chain_store = ChainStore::new(db, chain_config, genesis).unwrap();
             let state_manager = StateManager::new(chain_store).unwrap();
-
-            let state_root = StateTree::new(state_manager.db(), StateTreeVersion::V5)
-                .unwrap()
-                .flush()
-                .unwrap();
             let base_tipset = state_manager.chain_store().heaviest_tipset();
             state_manager.insert_executed_tipset(
                 base_tipset.key().clone(),
@@ -774,6 +776,94 @@ mod tests {
             check_block_messages(state_manager, block_with(epoch, message), base_tipset)
                 .await
                 .unwrap_err()
+        }
+
+        #[tokio::test]
+        async fn bls_sender_created_in_parent_tipset() {
+            use crate::shim::econ::TokenAmount;
+            use crate::shim::state_tree::ActorState;
+            use crate::test_utils::account_actor_code;
+            use crate::utils::db::CborStoreExt as _;
+            use bls_signatures::{PrivateKey, Serialize as _};
+
+            let chain_config = chain_config();
+            let epoch = first_epoch_at_nv28(&chain_config);
+            let (state_manager, base_tipset) = empty_state_manager(chain_config);
+            let db = state_manager.db();
+            let key = PrivateKey::new([42; 32]);
+            let sender = Address::new_id(100);
+            let account_state = db
+                .put_cbor_default(&fil_actor_account_state::v10::State {
+                    address: Address::new_bls(&key.public_key().as_bytes())
+                        .unwrap()
+                        .into(),
+                })
+                .unwrap();
+            let mut tree = StateTree::new_from_root(db, base_tipset.parent_state()).unwrap();
+            assert!(tree.get_actor(&sender).unwrap().is_none());
+            tree.set_actor(
+                &sender,
+                ActorState::new(
+                    account_actor_code(),
+                    account_state,
+                    TokenAmount::default(),
+                    0,
+                    None,
+                ),
+            )
+            .unwrap();
+            state_manager.insert_executed_tipset(
+                base_tipset.key().clone(),
+                ExecutedTipset {
+                    state_root: tree.flush().unwrap(),
+                    receipt_root: Cid::default(),
+                    executed_messages: Arc::new(vec![]),
+                },
+            );
+
+            let message = Arc::new(
+                Message::builder()
+                    .from(sender)
+                    .to(Address::new_id(99))
+                    .gas_limit(1_000_000)
+                    .build(),
+            );
+            let messages = TipsetValidator::compute_msg_root(db, [message.cid()], []).unwrap();
+            let block_signed_over = |payload: &[u8]| {
+                Arc::new(Block {
+                    header: CachingBlockHeader::new(RawBlockHeader {
+                        epoch,
+                        bls_aggregate: Some(Signature::new_bls(key.sign(payload).as_bytes())),
+                        messages,
+                        ..Default::default()
+                    }),
+                    bls_messages: vec![message.clone()],
+                    secp_messages: vec![],
+                })
+            };
+            // A stale cache entry for the sender must not decide block validation.
+            let other_key = PrivateKey::new([7; 32]).public_key().as_bytes();
+            state_manager
+                .id_to_deterministic_address_cache()
+                .unwrap()
+                .insert(100, Address::new_bls(&other_key).unwrap());
+
+            check_block_messages(
+                state_manager.shallow_clone(),
+                block_signed_over(&message.cid().to_bytes()),
+                base_tipset.clone(),
+            )
+            .await
+            .unwrap();
+            assert!(matches!(
+                check_block_messages(
+                    state_manager,
+                    block_signed_over(b"other message"),
+                    base_tipset
+                )
+                .await,
+                Err(TipsetSyncerError::BlsAggregateSignatureInvalid(..))
+            ));
         }
 
         #[tokio::test]
