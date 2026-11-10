@@ -23,6 +23,9 @@ use num_derive::FromPrimitive;
 use schemars::JsonSchema;
 use std::borrow::Cow;
 
+/// Largest encoded signature, type byte included, that go-state-types decodes: <https://github.com/filecoin-project/go-state-types/blob/c489aec81fadb97bc9a52ac33c5992766b2c1d6a/crypto/signature.go#L37>
+const MAX_SIGNATURE_CBOR_BYTES: usize = 200;
+
 /// A cryptographic signature, represented in bytes, of any key protocol.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, GetSize, derive_more::Constructor)]
 #[cfg_attr(test, derive(derive_quickcheck_arbitrary::Arbitrary))]
@@ -51,6 +54,12 @@ impl<'de> de::Deserialize<'de> for Signature {
         D: de::Deserializer<'de>,
     {
         let bytes: Cow<'de, [u8]> = strict_bytes::Deserialize::deserialize(deserializer)?;
+        if bytes.len() > MAX_SIGNATURE_CBOR_BYTES {
+            return Err(de::Error::custom(format!(
+                "Signature is {} bytes, more than the limit of {MAX_SIGNATURE_CBOR_BYTES}",
+                bytes.len()
+            )));
+        }
         match bytes.split_first() {
             None => Err(de::Error::custom("Cannot deserialize empty bytes")),
             Some((&sig_byte, rest)) => {
@@ -198,38 +207,26 @@ impl Signature {
     }
 }
 
-impl TryFrom<&Signature> for BlsSignature {
-    type Error = anyhow::Error;
-    fn try_from(value: &Signature) -> Result<Self, Self::Error> {
-        use bls_signatures::Serialize as _;
-
-        match value.sig_type {
-            SignatureType::Secp256k1 => {
-                anyhow::bail!("cannot convert Secp256k1 signature to bls signature")
-            }
-            SignatureType::Bls => Ok(BlsSignature::from_bytes(&value.bytes)?),
-            SignatureType::Delegated => {
-                anyhow::bail!("cannot convert delegated signature to bls signature")
-            }
-        }
-    }
-}
-
-// Forest's version of the `verify_bls_aggregate` function is semantically different
-// from the version in FVM.
-/// Aggregates and verifies BLS signatures collectively.
+/// Verifies a block's BLS aggregate signature over `data` signed by `pub_keys`, matching Lotus
+/// [`VerifyBlsAggregate`](https://github.com/filecoin-project/lotus/blob/a277be4961eb217bd1586c1c9630cda2e33dde08/chain/consensus/utils.go#L19-L44):
+/// only the first [`BLS_SIG_LEN`] bytes are verified, the signature type and any trailing bytes
+/// are ignored, and a shorter signature is rejected even when `data` is empty.
 pub fn verify_bls_aggregate(data: &[&[u8]], pub_keys: &[BlsPublicKey], sig: &Signature) -> bool {
+    use bls_signatures::Serialize as _;
+
     // If the number of public keys and data does not match, then return false
     if data.len() != pub_keys.len() {
         return false;
     }
+    let Some(prefix) = sig.bytes().get(..BLS_SIG_LEN) else {
+        return false;
+    };
     if data.is_empty() {
         return true;
     }
 
-    let bls_sig = match sig.try_into() {
-        Ok(bls_sig) => bls_sig,
-        _ => return false,
+    let Ok(bls_sig) = BlsSignature::from_bytes(prefix) else {
+        return false;
     };
 
     // Does the aggregate verification
@@ -345,6 +342,92 @@ mod tests {
     use std::str::FromStr;
 
     const TEST_CHAIN_ID: EthChainId = calibnet::ETH_CHAIN_ID;
+
+    #[test]
+    fn bls_aggregate_matches_lotus_encoding_rules() {
+        use bls_signatures::{PrivateKey, Serialize as _};
+        use itertools::Itertools as _;
+
+        let keys = [PrivateKey::new([1; 32]), PrivateKey::new([2; 32])];
+        let data: [&[u8]; 2] = [b"first message", b"second message"];
+        let public_keys = keys.iter().map(PrivateKey::public_key).collect_vec();
+        let signatures = keys
+            .iter()
+            .zip(data)
+            .map(|(key, msg)| key.sign(msg))
+            .collect_vec();
+        let bytes = bls_signatures::aggregate(&signatures).unwrap().as_bytes();
+
+        for sig_type in [
+            SignatureType::Bls,
+            SignatureType::Secp256k1,
+            SignatureType::Delegated,
+        ] {
+            for trailing in [0, 1, 32, 103, 104] {
+                let mut encoded = bytes.clone();
+                encoded.extend(std::iter::repeat_n(0xff, trailing));
+                let sig = Signature::new(sig_type, encoded);
+                assert!(
+                    verify_bls_aggregate(&data, &public_keys, &sig),
+                    "{sig_type:?}, {trailing} trailing bytes"
+                );
+                assert!(!verify_bls_aggregate(
+                    &[b"different", data[1]],
+                    &public_keys,
+                    &sig
+                ));
+                assert!(!verify_bls_aggregate(&data, &public_keys[..1], &sig));
+            }
+            for len in [0, 1, 95, 96, 97, 199, 200] {
+                let sig = Signature::new(sig_type, vec![0; len]);
+                assert_eq!(verify_bls_aggregate(&[], &[], &sig), len >= BLS_SIG_LEN);
+                assert!(!verify_bls_aggregate(&data, &public_keys, &sig));
+            }
+        }
+    }
+
+    #[test]
+    fn signature_cbor_length_matches_lotus_decoder() {
+        use crate::blocks::RawBlockHeader;
+        use crate::lotus_json::{HasLotusJson as _, LotusJson};
+        use crate::shim::message::Message;
+        use fvm_ipld_encoding::{from_slice, to_vec};
+
+        for len in [0, 95, 96, 199, 200] {
+            let sig = Signature::new_bls(vec![0; len]);
+            let decodable = len < MAX_SIGNATURE_CBOR_BYTES;
+            assert_eq!(
+                from_slice::<Signature>(&to_vec(&sig).unwrap()).ok(),
+                decodable.then(|| sig.clone())
+            );
+            let json = sig.clone().into_lotus_json_string().unwrap();
+            let decoded_json: LotusJson<Signature> = serde_json::from_str(&json).unwrap();
+            assert_eq!(decoded_json.0, sig);
+
+            let header_with_aggregate = RawBlockHeader {
+                bls_aggregate: Some(sig.clone()),
+                ..Default::default()
+            };
+            assert_eq!(
+                from_slice::<RawBlockHeader>(&to_vec(&header_with_aggregate).unwrap()).ok(),
+                decodable.then_some(header_with_aggregate)
+            );
+            let header_with_signature = RawBlockHeader {
+                signature: Some(sig.clone()),
+                ..Default::default()
+            };
+            assert_eq!(
+                from_slice::<RawBlockHeader>(&to_vec(&header_with_signature).unwrap()).ok(),
+                decodable.then_some(header_with_signature)
+            );
+
+            let message = SignedMessage::new_unchecked(Message::builder().build(), sig);
+            assert_eq!(
+                from_slice::<SignedMessage>(&to_vec(&message).unwrap()).ok(),
+                decodable.then_some(message)
+            );
+        }
+    }
 
     #[quickcheck_macros::quickcheck]
     fn signature_from_bytes_no_panic(bytes: Vec<u8>) {
