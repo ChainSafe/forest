@@ -7,6 +7,7 @@ ignore = [
   "RUSTSEC-2024-0436", # paste is unmaintained
   "RUSTSEC-2025-0141", # bincode is unmaintained
   "RUSTSEC-2026-0387", # crypto-bigint, waiting for fvm to update and release
+  "RUSTSEC-2026-0620", # curve25519-dalek (via rust-libp2p), doesn't affect us on 4.1.3 (only nightly)
 ]
 
 [licenses]
