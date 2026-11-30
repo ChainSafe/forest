@@ -9,20 +9,20 @@ Five views, from the outside in: who Forest talks to, what runs inside it, how t
 
 ## The overall view
 
-The gossipsub mesh publishes rounds and Forest forwards the ones it verifies, so Forest is a relay to its peers as well as a consumer.
+Only the `drand` relays publish rounds. Every other peer on the mesh, Lotus or Forest, forwards the rounds it verifies, so Forest passes rounds on to its peers as well as consuming them.
 
 ```mermaid
 flowchart TB
-  subgraph mesh["Drand GossipSub Mesh<br><i>They publish/broadcast each quicknet round on a gossipsub topic</i>"]
+  subgraph mesh["Drand GossipSub Mesh<br><i>Carries each quicknet round on a gossipsub topic</i>"]
     direction LR
-    relays["Drand Relays"]
-    lotus["Lotus Peers"]
-    peers["Forest Peers"]
+    relays["Drand Relays<br><i>Publish each round</i>"]
+    lotus["Lotus Peers<br><i>Forward the rounds they verify</i>"]
+    peers["Forest Peers<br><i>Forward the rounds they verify</i>"]
   end
   http["Drand HTTP API<br><i>Provides rounds on request, the fallback for rounds the cache doesn't have</i>"]
   forest["Forest<br><i>Holds a cache of Drand rounds and answers round lookups from it</i>"]
 
-  mesh -- "Publishes rounds" --> forest
+  mesh -- "Delivers rounds" --> forest
   forest -- "Forwards verified rounds" --> mesh
   forest -- "Fetches a round on a cache miss" --> http
 
@@ -35,7 +35,7 @@ Two parts of Forest take part. The network service talks to the mesh and reports
 
 ```mermaid
 flowchart LR
-  mesh["Drand GossipSub Mesh<br><i>Drand relays, Lotus peers and eventually other Forest nodes</i>"]
+  mesh["Drand GossipSub Mesh<br><i>Drand relays publish the rounds. Lotus peers and eventually other Forest nodes forward them</i>"]
   http["Drand HTTP API<br><i>The fallback for rounds the cache doesn't have</i>"]
 
   subgraph forest["Forest<br><i>Holds a cache of Drand rounds and answers round lookups from it</i>"]
@@ -46,7 +46,7 @@ flowchart LR
     beacon -- "Verdict" --> libp2p
   end
 
-  mesh -- "Publishes rounds" --> libp2p
+  mesh -- "Delivers rounds" --> libp2p
   libp2p -- "Forwards accepted rounds" --> mesh
   beacon -- "Fetches a round on a cache miss" --> http
 ```
@@ -57,7 +57,7 @@ The service touches `DrandGossip` at two points: a bounded channel in, fed by th
 
 ```mermaid
 flowchart LR
-  mesh["Drand GossipSub Mesh [System]<br><i>Drand relays, Lotus peers and eventually other Forest nodes</i>"]
+  mesh["Drand GossipSub Mesh [System]<br><i>Drand relays publish the rounds. Lotus peers and eventually other Forest nodes forward them</i>"]
   beacon["Beacon [Component]<br><i>Verifies rounds against the Drand public key and caches the verified ones. Fetches over HTTP on a cache miss</i>"]
 
   subgraph libp2p["Libp2p Service [Component]<br><i>Subscribes to the drand topic. Receives rounds from the mesh, reports a verdict for each, forwards the accepted ones</i>"]
@@ -69,7 +69,7 @@ flowchart LR
 
   gossip["Drand Gossip [Component, beacon::gossipsub]<br><i>Runs the cheap checks, verifies against the beacon, records the verdict metric and sends the verdict back</i>"]
 
-  mesh -- "Publishes rounds" --> gs
+  mesh -- "Delivers rounds" --> gs
   handler -- "Round, over a bounded channel" --> gossip
   gossip -- "Verdict, reported by the service loop" --> gs
   gossip -- "Verifies & caches this entry" --> beacon
