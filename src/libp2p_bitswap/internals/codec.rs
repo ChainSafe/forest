@@ -11,7 +11,7 @@ use futures::{
 use libp2p::request_response;
 use smallvec::SmallVec;
 
-use crate::libp2p_bitswap::{bitswap_pb::mod_Message::BlockPresenceType, prefix::Prefix, *};
+use crate::libp2p_bitswap::{bitswap_pb::message::BlockPresenceType, prefix::Prefix, *};
 
 /// Maximum size of a single bitswap message we accept, matching the 2 MiB block
 /// size in the [bitswap spec].
@@ -24,8 +24,8 @@ pub(in crate::libp2p_bitswap) const MAX_BUF_SIZE: usize = 1024 * 1024 * 2;
 /// decoded into just a few parts, so the common case is kept off the heap with inline storage.
 pub type BitswapMessages = SmallVec<[BitswapMessage; 1]>;
 
-fn codec() -> quick_protobuf_codec::Codec<bitswap_pb::Message> {
-    quick_protobuf_codec::Codec::<bitswap_pb::Message>::new(MAX_BUF_SIZE)
+fn codec() -> prost_codec::Codec<bitswap_pb::Message> {
+    prost_codec::Codec::<bitswap_pb::Message>::new(MAX_BUF_SIZE)
 }
 
 #[derive(Default, Debug, Clone)]
@@ -49,11 +49,11 @@ impl request_response::Codec for BitswapRequestResponseCodec {
 
         let mut parts = BitswapMessages::new();
         for entry in pb_msg.wantlist.unwrap_or_default().entries {
-            let cid = Cid::try_from(entry.block).map_err(io::Error::other)?;
+            let cid = Cid::try_from(entry.block.as_ref()).map_err(io::Error::other)?;
             parts.push(BitswapMessage::Request(BitswapRequest {
-                ty: entry.wantType.into(),
+                ty: entry.want_type().into(),
                 cid,
-                send_dont_have: entry.sendDontHave,
+                send_dont_have: entry.send_dont_have,
                 cancel: entry.cancel,
             }));
         }
@@ -63,13 +63,13 @@ impl request_response::Codec for BitswapRequestResponseCodec {
             let cid = prefix.to_cid(&payload.data).map_err(io::Error::other)?;
             parts.push(BitswapMessage::Response(
                 cid,
-                BitswapResponse::Block(payload.data),
+                BitswapResponse::Block(payload.data.into()),
             ));
         }
 
-        for presence in pb_msg.blockPresences {
-            let cid = Cid::try_from(presence.cid).map_err(io::Error::other)?;
-            let have = presence.type_pb == BlockPresenceType::Have;
+        for presence in pb_msg.block_presences {
+            let cid = Cid::try_from(presence.cid.as_ref()).map_err(io::Error::other)?;
+            let have = presence.r#type() == BlockPresenceType::Have;
             parts.push(BitswapMessage::Response(cid, BitswapResponse::Have(have)));
         }
 
@@ -123,5 +123,67 @@ impl request_response::Codec for BitswapRequestResponseCodec {
         T: AsyncWrite + Send + Unpin,
     {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::utils::multihash::prelude::*;
+    use futures::io::Cursor;
+    use request_response::Codec as _;
+    use rstest::rstest;
+
+    const PROTOCOL: &str = "/ipfs/bitswap/1.2.0";
+
+    fn cid() -> Cid {
+        Cid::new_v1(
+            fvm_ipld_encoding::IPLD_RAW,
+            MultihashCode::Identity.digest(b"forest"),
+        )
+    }
+
+    async fn read(frame: &[u8]) -> IOResult<BitswapMessages> {
+        BitswapRequestResponseCodec
+            .read_request(&PROTOCOL, &mut Cursor::new(frame))
+            .await
+    }
+
+    /// Each set of bytes is was encoded with
+    /// `protoc --encode=bitswap_pb.Message -Iproto proto/bitswap_pb.proto` (v36.2)
+    #[rstest]
+    // wantlist { entries { block: "\001U\000\006forest" priority: 1 wantType: Have sendDontHave: true } }
+    #[case::have_request(
+        BitswapMessage::Request(BitswapRequest::new_have(cid()).send_dont_have(true)),
+        &[0x16, 0x0a, 0x14, 0x0a, 0x12, 0x0a, 0x0a, 0x01, 0x55, 0x00, 0x06, 0x66, 0x6f, 0x72, 0x65, 0x73, 0x74, 0x10, 0x01, 0x20, 0x01, 0x28, 0x01],
+    )]
+    // wantlist { entries { block: "\001U\000\006forest" priority: 1 cancel: true } }
+    #[case::cancel(
+        BitswapMessage::Request(BitswapRequest::new_cancel(cid())),
+        &[0x14, 0x0a, 0x12, 0x0a, 0x10, 0x0a, 0x0a, 0x01, 0x55, 0x00, 0x06, 0x66, 0x6f, 0x72, 0x65, 0x73, 0x74, 0x10, 0x01, 0x18, 0x01],
+    )]
+    // blockPresences { cid: "\001U\000\006forest" type: DontHave }
+    #[case::dont_have(
+        BitswapMessage::Response(cid(), BitswapResponse::Have(false)),
+        &[0x10, 0x22, 0x0e, 0x0a, 0x0a, 0x01, 0x55, 0x00, 0x06, 0x66, 0x6f, 0x72, 0x65, 0x73, 0x74, 0x10, 0x01],
+    )]
+    // payload { prefix: "\001U\000\006" data: "forest" }
+    #[case::block(
+        BitswapMessage::Response(cid(), BitswapResponse::Block(b"forest".to_vec())),
+        &[0x10, 0x1a, 0x0e, 0x0a, 0x04, 0x01, 0x55, 0x00, 0x06, 0x12, 0x06, 0x66, 0x6f, 0x72, 0x65, 0x73, 0x74],
+    )]
+    #[tokio::test]
+    async fn wire_format_matches_protoc(#[case] message: BitswapMessage, #[case] enc_bytes: &[u8]) {
+        let mut written = Cursor::new(Vec::new());
+        BitswapRequestResponseCodec
+            .write_request(
+                &PROTOCOL,
+                &mut written,
+                smallvec::smallvec![message.clone()],
+            )
+            .await
+            .unwrap();
+        assert_eq!(written.into_inner(), enc_bytes);
+        assert_eq!(read(enc_bytes).await.unwrap().as_slice(), [message]);
     }
 }
