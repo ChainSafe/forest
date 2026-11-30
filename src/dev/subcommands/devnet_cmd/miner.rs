@@ -63,14 +63,13 @@ impl MinerTestCommand {
 }
 
 fn tests(group: Group) -> Vec<Trial> {
-    match group {
-        Group::Onboarding => [onboarding::tests(), operator::tests()]
-            .into_iter()
-            .flatten()
-            .collect(),
+    let mut tests = match group {
+        Group::Onboarding => onboarding::tests(),
         Group::Wdpost => wdpost::tests(),
         Group::WorkerKey => worker_key::tests(),
-    }
+    };
+    tests.extend(operator::tests());
+    tests
 }
 
 /// Calls `request` on `node`, naming the node and the method in the error.

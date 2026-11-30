@@ -3,12 +3,9 @@
 
 //! The lotus-miner operator commands through Forest's RPC. Each trial runs one command twice on
 //! the same miner daemon, with Lotus and then with Forest as the command's full node, and compares
-//! the two runs: the output follows the head, so the Lotus run is the expected one. Lotus's own
-//! `TestMinerAllInfo` only checks that `info all` returns no error
-//! (<https://github.com/filecoin-project/lotus/blob/v1.39.1/cli/miner/allinfo_test.go#L16-L45>).
+//! the two runs: the output follows the head, so the Lotus run is the expected one.
 //!
-//! The trials follow the `onboarding` ones in their group, so a run of the group compares the
-//! commands on a miner with a pledged sector.
+//! The trials end every group, so each group compares the commands on the miner state it leaves.
 
 use super::api::{Node, lotus_miner_exec};
 use super::devnet::Devnet;
@@ -51,9 +48,7 @@ pub(super) fn tests() -> Vec<Trial> {
 
 /// Fails unless `part` of what `lotus-miner <args>` prints is the same with Lotus and with Forest
 /// as its full node: at once when a run exits non-zero or when the two runs differ and the head
-/// epoch did not move during them, and after [`ATTEMPTS`] pairs of runs when it moved during each.
-/// What a command prints may change with the head but not while the head stands still, so a
-/// change of the miner daemon's own state during a pair fails the trial.
+/// epoch is same, and after [`ATTEMPTS`] pairs of runs when head moved during the check.
 async fn same_output(args: &[&str], part: fn(&str) -> String) -> anyhow::Result<()> {
     let net = Devnet::connect()?;
     let command = args.join(" ");
@@ -112,9 +107,6 @@ fn section_errors(output: &str) -> String {
             section = line;
             continue;
         }
-        // Not `starts_with`: `info` prints `Chain: ` without a newline before its first call to
-        // the full node, so that call's error follows on the same line
-        // (<https://github.com/filecoin-project/lotus/blob/v1.39.1/cli/miner/info.go#L91-L96>).
         if line.contains("ERROR: ") {
             errors.push(format!("{section} {line}"));
         }

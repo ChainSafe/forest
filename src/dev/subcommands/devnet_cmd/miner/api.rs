@@ -38,10 +38,11 @@ impl TestMiner {
 /// The full node of one `lotus-miner` command.
 #[derive(Debug)]
 pub(super) enum Node {
-    /// Called with its admin token.
+    /// Called without a token, so with read permission only.
     Forest,
+    /// Called with its admin token.
+    ForestAdmin,
     /// Called without a token, so with read permission only
-    /// (<https://github.com/filecoin-project/lotus/blob/v1.39.1/api/permissioned.go#L17>).
     Lotus,
 }
 
@@ -49,10 +50,15 @@ pub(super) enum Node {
 /// returns its trimmed stdout.
 ///
 /// # Errors
-/// The command exits non-zero; the error carries its stderr.
+/// A harness variable is not set, or the command exits non-zero; the error then carries its
+/// stderr.
 pub(super) fn lotus_miner_exec(node: Node, args: &[&str]) -> anyhow::Result<String> {
     let api_info = match node {
         Node::Forest => {
+            let port = harness_env("FOREST_RPC_PORT")?;
+            format!("/dns/forest/tcp/{port}/http")
+        }
+        Node::ForestAdmin => {
             let port = harness_env("FOREST_RPC_PORT")?;
             let data_dir = harness_env("FOREST_DATA_DIR")?;
             // The shell in the container reads the token, so it stays out of the `docker`

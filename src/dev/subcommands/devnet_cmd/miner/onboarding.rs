@@ -120,7 +120,7 @@ async fn list_miners(client: &Client) -> anyhow::Result<HashSet<Address>> {
 
 fn init_miner(repo: &str, owner: Address, worker: Address) -> anyhow::Result<()> {
     lotus_miner_exec(
-        Node::Forest,
+        Node::ForestAdmin,
         &[
             &format!("--miner-repo={repo}"),
             "init",
