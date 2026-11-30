@@ -18,6 +18,7 @@ use crate::shim::address::Address;
 use crate::shim::clock::ChainEpoch;
 use crate::shim::crypto::BLS_SIG_LEN;
 use crate::shim::crypto::{Signature, SignatureType};
+use crate::shim::message::Message;
 use crate::shim::sector::PoStProof;
 use crate::state_manager::TipsetState;
 use crate::utils::db::CborStoreExt;
@@ -141,6 +142,10 @@ impl RpcMethod<1> for MinerCreateBlock {
         (block_template,): Self::Params,
         _: &http::Extensions,
     ) -> Result<Self::Ok, ServerError> {
+        for (i, msg) in block_template.messages.iter().enumerate() {
+            Message::check_params_len(msg.message().params())
+                .map_err(|e| ServerError::invalid_params(format!("message {i}: {e}"), None))?;
+        }
         let store = ctx.db();
         let parent_tipset = ctx
             .chain_index()
@@ -283,7 +288,9 @@ fn sign_block_header_blocking(
     worker: &Address,
     keystore: &RwLock<KeyStore>,
 ) -> Result<Signature> {
-    let signing_bytes = block_header.signing_bytes();
+    let signing_bytes = block_header
+        .signing_bytes()
+        .map_err(|e| anyhow::anyhow!("failed to get signing bytes for block: {e}"))?;
 
     let key = {
         let keystore = keystore.read();
@@ -362,6 +369,7 @@ impl RpcMethod<3> for MinerGetBaseInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jsonrpsee::types::error::ErrorCode;
     use rstest::rstest;
 
     #[rstest]
@@ -375,5 +383,47 @@ mod tests {
     #[case::bare_prefix(Some("0x"), 0)]
     fn parse_fork_signaling_cases(#[case] raw: Option<&str>, #[case] expected: u64) {
         assert_eq!(parse_fork_signaling(raw), expected);
+    }
+
+    fn template_with_params_len(len: usize) -> BlockTemplate {
+        let message = Message::builder()
+            .params(fvm_ipld_encoding::RawBytes::new(vec![0; len]))
+            .build();
+        BlockTemplate {
+            miner: Address::new_id(1000),
+            parents: TipsetKey::default(),
+            ticket: Ticket::default(),
+            eproof: ElectionProof::default(),
+            beacon_values: vec![],
+            messages: vec![SignedMessage::new_unchecked(
+                message,
+                Signature::new_bls(vec![0; BLS_SIG_LEN]),
+            )],
+            epoch: 1,
+            timestamp: 0,
+            winning_post_proof: vec![],
+        }
+    }
+
+    async fn create_block_error_code(template: BlockTemplate) -> ErrorCode {
+        let (ctx, _) =
+            crate::rpc::RPCState::for_tests(crate::rpc::test_utils::chain_store()).unwrap();
+        MinerCreateBlock::handle(ctx, (template,), &Default::default())
+            .await
+            .unwrap_err()
+            .known_code()
+    }
+
+    #[tokio::test]
+    async fn create_block_rejects_params_over_lotus_limit() {
+        let code = create_block_error_code(template_with_params_len(2_097_153)).await;
+        assert_eq!(code, ErrorCode::InvalidParams);
+    }
+
+    #[tokio::test]
+    async fn create_block_accepts_params_at_lotus_limit() {
+        // The template has no parent tipset, so the handler still fails, just not on params.
+        let code = create_block_error_code(template_with_params_len(2_097_152)).await;
+        assert_ne!(code, ErrorCode::InvalidParams);
     }
 }

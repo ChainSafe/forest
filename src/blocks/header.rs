@@ -87,7 +87,10 @@ impl RawBlockHeader {
             .as_ref()
             .ok_or_else(|| Error::InvalidSignature("Signature is nil in header".into()))?;
 
-        signature.verify(&self.signing_bytes(), addr).map_err(|e| {
+        let signing_bytes = self
+            .signing_bytes()
+            .map_err(|e| Error::InvalidSignature(format!("Block cannot be encoded: {e}").into()))?;
+        signature.verify(&signing_bytes, addr).map_err(|e| {
             Error::InvalidSignature(format!("Block signature invalid: {e:#}").into())
         })?;
 
@@ -216,10 +219,10 @@ impl RawBlockHeader {
 
     /// Serializes the header to bytes for signing purposes i.e. without the
     /// signature field
-    pub fn signing_bytes(&self) -> Vec<u8> {
+    pub fn signing_bytes(&self) -> Result<Vec<u8>, fvm_ipld_encoding::Error> {
         let mut blk = self.clone();
         blk.signature = None;
-        fvm_ipld_encoding::to_vec(&blk).expect("block serialization cannot fail")
+        fvm_ipld_encoding::to_vec(&blk)
     }
 }
 
@@ -401,6 +404,19 @@ mod tests {
                 ..Default::default()
             })
         }
+    }
+
+    #[test]
+    fn signing_bytes_fails_on_unencodable_header() {
+        use crate::blocks::{Ticket, VRFProof};
+
+        let header = RawBlockHeader {
+            ticket: Some(Ticket {
+                vrfproof: VRFProof(vec![0; 2_097_153]),
+            }),
+            ..Default::default()
+        };
+        assert!(header.signing_bytes().is_err());
     }
 
     #[test]
