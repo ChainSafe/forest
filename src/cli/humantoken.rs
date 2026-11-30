@@ -365,11 +365,16 @@ mod print {
 
     use crate::shim::econ::TokenAmount;
     use bigdecimal::BigDecimal;
-    use num::{BigInt, One as _, Zero as _};
+    use num::{BigInt, One as _, Signed as _, Zero as _};
 
     use super::si;
 
     fn scale(n: BigDecimal) -> (BigDecimal, Option<si::Prefix>) {
+        if n.is_negative() {
+            let (scaled, prefix) = scale(-n);
+            return (-scaled, prefix);
+        }
+
         for prefix in si::SUPPORTED_PREFIXES
             .iter()
             .filter(|prefix| prefix.exponent > 0)
@@ -449,6 +454,7 @@ mod print {
         /// # Formatting
         /// - We select the most diminutive SI prefix (or not!) that allows us
         ///   to display an integer amount.
+        /// - Negative amounts use the same prefix as their absolute value.
         // RUST(aatifsyed): this should be -> impl fmt::Display
         //
         // Users shouldn't be able to name `Pretty` anyway
@@ -565,6 +571,25 @@ mod print {
 
         fn fils(input: &str) -> TokenAmount {
             TokenAmount::from_whole(BigInt::from_str(input).unwrap())
+        }
+
+        #[test]
+        fn test_negative_display() {
+            for (amount, expected) in [
+                (fils("-1"), "-1 FIL"),
+                (fils("-1000"), "-1 kiloFIL"),
+                (attos("-1000000000000000"), "-1 milliFIL"),
+                (attos("-1"), "-1 attoFIL"),
+                (attos("-1001"), "-1.001 femtoFIL"),
+            ] {
+                assert_eq!(expected, format!("{}", amount.pretty()));
+            }
+
+            assert_eq!("~-1.2 femtoFIL", format!("{:.2}", attos("-1234").pretty()));
+            assert_eq!(
+                "-0.000000000000000001 FIL",
+                format!("{:#}", attos("-1").pretty())
+            );
         }
 
         #[test]
