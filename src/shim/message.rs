@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::shim::{address::Address, econ::TokenAmount};
 use crate::utils::cid::{EncodedCbor, Memo};
+use crate::utils::encoding::serde_byte_array::BYTE_ARRAY_MAX_LEN;
 use crate::utils::get_size::raw_bytes_heap_size_helper;
 
 /// Method number indicator for calling actor methods.
@@ -351,6 +352,13 @@ impl<'de> Deserialize<'de> for Message {
             method_num,
             params,
         ) = Deserialize::deserialize(deserializer)?;
+        // Lotus cannot decode larger params, so such a message is never on its chain.
+        let params_len = RawBytes::bytes(&params).len();
+        if params_len > BYTE_ARRAY_MAX_LEN {
+            return Err(serde::de::Error::custom(format!(
+                "Message params are {params_len} bytes, more than the limit of {BYTE_ARRAY_MAX_LEN}"
+            )));
+        }
         Ok(Self {
             encoded: Memo::default(),
             version,
@@ -394,6 +402,25 @@ mod tests {
     fn cid_and_len_match_the_unmemoized_path(msg: Message) -> bool {
         msg.cid() == cid::Cid::from_cbor_blake2b256(&msg).unwrap()
             && msg.encoded_len() == to_vec(&msg).unwrap().len()
+    }
+
+    fn message_with_params_len(len: usize) -> Message {
+        Message::builder()
+            .params(RawBytes::new(vec![0; len]))
+            .build()
+    }
+
+    #[test]
+    fn params_at_lotus_limit_decode() {
+        let msg = message_with_params_len(2_097_152);
+        let decoded: Message = fvm_ipld_encoding::from_slice(&to_vec(&msg).unwrap()).unwrap();
+        assert!(decoded == msg);
+    }
+
+    #[test]
+    fn params_over_lotus_limit_do_not_decode() {
+        let msg = message_with_params_len(2_097_153);
+        assert!(fvm_ipld_encoding::from_slice::<Message>(&to_vec(&msg).unwrap()).is_err());
     }
 
     #[quickcheck]
