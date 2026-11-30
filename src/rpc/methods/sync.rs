@@ -128,7 +128,10 @@ impl RpcMethod<1> for SyncSubmitBlock {
         let encoded_message = to_vec(&block_msg)?;
         // JSON skips the size limits CBOR decoding enforces, so peers could not read this block back.
         from_slice::<GossipBlock>(&encoded_message).map_err(|e| {
-            anyhow::anyhow!("submitted block does not decode from its CBOR encoding: {e}")
+            ServerError::invalid_params(
+                format!("submitted block does not decode from its CBOR encoding: {e}"),
+                None,
+            )
         })?;
         let pubsub_block_str = format!("{PUBSUB_BLOCK_STR}/{genesis_network_name}");
         let (bls_messages, secp_messages) =
@@ -254,9 +257,9 @@ mod tests {
         let err = SyncSubmitBlock::handle(ctx, (block,), &Default::default())
             .await
             .unwrap_err();
-        assert!(
-            err.to_string().contains("more than the limit of 200"),
-            "{err}"
+        assert_eq!(
+            err.known_code(),
+            jsonrpsee::types::error::ErrorCode::InvalidParams
         );
     }
 

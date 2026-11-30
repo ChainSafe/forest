@@ -778,6 +778,11 @@ mod tests {
                 .unwrap_err()
         }
 
+        /// The block's only BLS message is sent by f0100, an account that executing the base
+        /// tipset creates: it is absent from the base tipset's parent state and present only in
+        /// the base tipset's computed state. Validation must take the sender's key from that
+        /// computed state, so a block whose aggregate signs the message passes and one whose
+        /// aggregate signs other data fails. A different key cached for f0100 must be ignored.
         #[tokio::test]
         async fn bls_sender_created_in_parent_tipset() {
             use crate::shim::econ::TokenAmount;
@@ -799,6 +804,7 @@ mod tests {
                         .into(),
                 })
                 .unwrap();
+            // The base tipset's computed state is its parent state plus the new account.
             let mut tree = StateTree::new_from_root(db, base_tipset.parent_state()).unwrap();
             assert!(tree.get_actor(&sender).unwrap().is_none());
             tree.set_actor(
@@ -841,7 +847,7 @@ mod tests {
                     secp_messages: vec![],
                 })
             };
-            // A stale cache entry for the sender must not decide block validation.
+            // Block validation must not read the ID cache, so a wrong key cached for f0100 is ignored.
             let other_key = PrivateKey::new([7; 32]).public_key().as_bytes();
             state_manager
                 .id_to_deterministic_address_cache()

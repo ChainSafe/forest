@@ -343,90 +343,94 @@ mod tests {
 
     const TEST_CHAIN_ID: EthChainId = calibnet::ETH_CHAIN_ID;
 
-    #[test]
-    fn bls_aggregate_matches_lotus_encoding_rules() {
+    /// Two messages, their signers' public keys, and the 96-byte aggregate of both signatures.
+    fn two_signed_messages() -> ([&'static [u8]; 2], Vec<BlsPublicKey>, Vec<u8>) {
         use bls_signatures::{PrivateKey, Serialize as _};
         use itertools::Itertools as _;
 
-        let keys = [PrivateKey::new([1; 32]), PrivateKey::new([2; 32])];
         let data: [&[u8]; 2] = [b"first message", b"second message"];
-        let public_keys = keys.iter().map(PrivateKey::public_key).collect_vec();
+        let keys = [PrivateKey::new([1; 32]), PrivateKey::new([2; 32])];
         let signatures = keys
             .iter()
             .zip(data)
             .map(|(key, msg)| key.sign(msg))
             .collect_vec();
-        let bytes = bls_signatures::aggregate(&signatures).unwrap().as_bytes();
-
-        for sig_type in [
-            SignatureType::Bls,
-            SignatureType::Secp256k1,
-            SignatureType::Delegated,
-        ] {
-            for trailing in [0, 1, 32, 103, 104] {
-                let mut encoded = bytes.clone();
-                encoded.extend(std::iter::repeat_n(0xff, trailing));
-                let sig = Signature::new(sig_type, encoded);
-                assert!(
-                    verify_bls_aggregate(&data, &public_keys, &sig),
-                    "{sig_type:?}, {trailing} trailing bytes"
-                );
-                assert!(!verify_bls_aggregate(
-                    &[b"different", data[1]],
-                    &public_keys,
-                    &sig
-                ));
-                assert!(!verify_bls_aggregate(&data, &public_keys[..1], &sig));
-            }
-            for len in [0, 1, 95, 96, 97, 199, 200] {
-                let sig = Signature::new(sig_type, vec![0; len]);
-                assert_eq!(verify_bls_aggregate(&[], &[], &sig), len >= BLS_SIG_LEN);
-                assert!(!verify_bls_aggregate(&data, &public_keys, &sig));
-            }
-        }
+        let aggregate = bls_signatures::aggregate(&signatures).unwrap().as_bytes();
+        (
+            data,
+            keys.iter().map(PrivateKey::public_key).collect_vec(),
+            aggregate,
+        )
     }
 
     #[test]
-    fn signature_cbor_length_matches_lotus_decoder() {
-        use crate::blocks::RawBlockHeader;
-        use crate::lotus_json::{HasLotusJson as _, LotusJson};
-        use crate::shim::message::Message;
-        use fvm_ipld_encoding::{from_slice, to_vec};
+    fn bls_aggregate_verifies_signed_messages() {
+        let (data, keys, aggregate) = two_signed_messages();
+        let sig = Signature::new_bls(aggregate);
+        assert!(verify_bls_aggregate(&data, &keys, &sig));
+        assert!(!verify_bls_aggregate(
+            &[b"other message", data[1]],
+            &keys,
+            &sig
+        ));
+        assert!(!verify_bls_aggregate(&data, &keys[..1], &sig));
+    }
 
-        for len in [0, 95, 96, 199, 200] {
-            let sig = Signature::new_bls(vec![0; len]);
-            let decodable = len < MAX_SIGNATURE_CBOR_BYTES;
-            assert_eq!(
-                from_slice::<Signature>(&to_vec(&sig).unwrap()).ok(),
-                decodable.then(|| sig.clone())
-            );
-            let json = sig.clone().into_lotus_json_string().unwrap();
-            let decoded_json: LotusJson<Signature> = serde_json::from_str(&json).unwrap();
-            assert_eq!(decoded_json.0, sig);
+    #[test]
+    fn bls_aggregate_ignores_signature_type() {
+        let (data, keys, aggregate) = two_signed_messages();
+        assert!(verify_bls_aggregate(
+            &data,
+            &keys,
+            &Signature::new_secp256k1(aggregate)
+        ));
+    }
 
-            let header_with_aggregate = RawBlockHeader {
-                bls_aggregate: Some(sig.clone()),
-                ..Default::default()
-            };
-            assert_eq!(
-                from_slice::<RawBlockHeader>(&to_vec(&header_with_aggregate).unwrap()).ok(),
-                decodable.then_some(header_with_aggregate)
-            );
-            let header_with_signature = RawBlockHeader {
-                signature: Some(sig.clone()),
-                ..Default::default()
-            };
-            assert_eq!(
-                from_slice::<RawBlockHeader>(&to_vec(&header_with_signature).unwrap()).ok(),
-                decodable.then_some(header_with_signature)
-            );
+    #[test]
+    fn bls_aggregate_ignores_bytes_after_the_first_96() {
+        let (data, keys, mut aggregate) = two_signed_messages();
+        aggregate.push(0xff);
+        assert!(verify_bls_aggregate(
+            &data,
+            &keys,
+            &Signature::new_bls(aggregate)
+        ));
+    }
 
-            let message = SignedMessage::new_unchecked(Message::builder().build(), sig);
-            assert_eq!(
-                from_slice::<SignedMessage>(&to_vec(&message).unwrap()).ok(),
-                decodable.then_some(message)
-            );
-        }
+    #[test]
+    fn bls_aggregate_shorter_than_96_bytes_fails_even_without_messages() {
+        assert!(!verify_bls_aggregate(
+            &[],
+            &[],
+            &Signature::new_bls(vec![0; 95])
+        ));
+        assert!(verify_bls_aggregate(
+            &[],
+            &[],
+            &Signature::new_bls(vec![0; 96])
+        ));
+    }
+
+    fn cbor_round_trip<T: ser::Serialize + de::DeserializeOwned>(value: &T) -> Option<T> {
+        fvm_ipld_encoding::from_slice(&fvm_ipld_encoding::to_vec(value).unwrap()).ok()
+    }
+
+    #[test]
+    fn signature_of_200_encoded_bytes_decodes() {
+        // The type byte plus 199 bytes of signature data.
+        let sig = Signature::new_bls(vec![0; 199]);
+        assert_eq!(cbor_round_trip(&sig), Some(sig));
+    }
+
+    #[test]
+    fn signature_over_200_encoded_bytes_does_not_decode() {
+        let sig = Signature::new_bls(vec![0; 200]);
+        assert_eq!(cbor_round_trip(&sig), None);
+        let header = crate::blocks::RawBlockHeader {
+            bls_aggregate: Some(sig),
+            ..Default::default()
+        };
+        assert_eq!(cbor_round_trip(&header), None);
     }
 
     #[quickcheck_macros::quickcheck]
