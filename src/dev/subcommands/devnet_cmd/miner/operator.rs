@@ -28,11 +28,35 @@ pub(super) fn tests() -> Vec<Trial> {
         trial("operator::proving_deadlines", || {
             block_on(same_output(&["proving", "deadlines"], str::to_owned))
         }),
+        trial("operator::proving_deadline", || {
+            block_on(same_output(&["proving", "deadline", "0"], str::to_owned))
+        }),
         trial("operator::proving_faults", || {
             block_on(same_output(&["proving", "faults"], str::to_owned))
         }),
         trial("operator::sectors_list", || {
             block_on(same_output(&["sectors", "list"], str::to_owned))
+        }),
+        trial("operator::sectors_list_upgrade_bounds", || {
+            block_on(same_output(
+                &["sectors", "list", "upgrade-bounds"],
+                str::to_owned,
+            ))
+        }),
+        trial("operator::sectors_precommits", || {
+            block_on(same_output(&["sectors", "precommits"], str::to_owned))
+        }),
+        trial("operator::sectors_check_expire", || {
+            block_on(same_output(&["sectors", "check-expire"], str::to_owned))
+        }),
+        trial("operator::sectors_terminate_pending", || {
+            block_on(same_output(
+                &["sectors", "terminate", "pending"],
+                str::to_owned,
+            ))
+        }),
+        trial("operator::storage_list_sectors", || {
+            block_on(same_output(&["storage", "list", "sectors"], str::to_owned))
         }),
         trial("operator::actor_control_list", || {
             block_on(same_output(&["actor", "control", "list"], str::to_owned))
