@@ -1,6 +1,19 @@
 // Copyright 2019-2026 ChainSafe Systems
 // SPDX-License-Identifier: Apache-2.0, MIT
 
+//! Validation of `drand` beacon entries received over `gossipsub`.
+//!
+//! [`DrandGossip`] listens for the [`DrandGossipRound`] messages arriving on its channel, a
+//! `flume::Receiver<DrandGossipRound>`. Each message is passed to
+//! [`DrandGossip::handle_incomming_round`], which decodes the round and then:
+//!
+//! 1. checks whether the beacon already contains the round, in which case it is ignored;
+//! 2. checks continuity: the round must be newer than the latest accepted one, or it is ignored;
+//! 3. validates the round's signature, rejecting the round if it does not verify.
+//!
+//! The verdict is sent back to the `libp2p` service. Every round that verifies is accepted, but
+//! the beacon only caches the ones a block can carry.
+
 mod metrics;
 
 use std::sync::Arc;
