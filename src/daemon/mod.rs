@@ -316,6 +316,12 @@ async fn create_p2p_service(
 
     let peer_manager = Arc::new(PeerManager::default());
     services.spawn(peer_manager.clone().peer_operation_event_loop_task());
+    let drand_relays = ctx
+        .state_manager
+        .beacon_schedule()
+        .unchained_beacon()
+        .map(|beacon| beacon.relays())
+        .unwrap_or_default();
     // Libp2p service setup
     let p2p_service = Libp2pService::new(
         config.network.clone(),
@@ -325,6 +331,7 @@ async fn create_p2p_service(
         config.chain.genesis_name(),
         *ctx.state_manager.chain_store().genesis_block_header().cid(),
         drand_topic(ctx.state_manager.beacon_schedule()),
+        drand_relays,
     )
     .await?;
     Ok(p2p_service)
