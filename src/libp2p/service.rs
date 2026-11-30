@@ -715,7 +715,7 @@ async fn handle_discovery_event(
 
 /// Verdict for a gossiped message.
 #[derive(Debug)]
-pub(crate) struct Verdict {
+pub struct Verdict {
     pub(crate) message_id: MessageId,
     pub(crate) source: PeerId,
     pub(crate) acceptance: MessageAcceptance,
