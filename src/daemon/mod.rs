@@ -7,7 +7,7 @@ pub mod db_util;
 mod extended_snapshot;
 pub mod main;
 
-use crate::beacon::gossipsub::DrandGossip;
+use crate::beacon::gossipsub::{DrandGossip, drand_topic};
 use crate::blocks::TipsetKey;
 use crate::chain::ChainStore;
 use crate::chain_sync::ChainFollower;
@@ -324,6 +324,7 @@ async fn create_p2p_service(
         ctx.net_keypair.clone(),
         config.chain.genesis_name(),
         *ctx.state_manager.chain_store().genesis_block_header().cid(),
+        drand_topic(ctx.state_manager.beacon_schedule()),
     )
     .await?;
     Ok(p2p_service)

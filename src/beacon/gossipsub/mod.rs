@@ -37,7 +37,7 @@ use std::sync::Arc;
 
 use libp2p::{
     PeerId,
-    gossipsub::{MessageAcceptance, MessageId},
+    gossipsub::{MessageAcceptance, MessageId, TopicHash},
 };
 use quick_protobuf::{BytesReader, MessageRead as _};
 use tracing::debug;
@@ -69,6 +69,15 @@ impl ValidationStatus {
             Self::OffEpoch | Self::Stale | Self::Duplicate => MessageAcceptance::Ignore,
         }
     }
+}
+
+/// `gossipsub` topic of the schedule's unchained beacon, the only kind gossiped.
+pub fn drand_topic(schedule: &BeaconSchedule) -> Option<TopicHash> {
+    let beacon = schedule.unchained_beacon()?;
+    Some(TopicHash::from_raw(format!(
+        "{PUBSUB_DRAND_STR}/{}",
+        beacon.chain_hash()
+    )))
 }
 
 /// A message from the `drand` topic.
