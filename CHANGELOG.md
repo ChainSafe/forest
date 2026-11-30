@@ -73,6 +73,8 @@ Non-mandatory release for all node operators. Highlights: importing enriched sna
 
 - [#7790](https://github.com/ChainSafe/forest/issues/7790): Implemented the `Filecoin.ID` RPC method for Lotus API compatibility. It returns the node's peer ID, which `lotus net id` and `lotus-miner info all` read.
 
+- [#7544](https://github.com/ChainSafe/forest/pull/7544): Forest now receives Drand beacon entries over `gossipsub` and falls back to HTTP only on a cache miss.
+
 ### Changed
 
 - [#7869](https://github.com/ChainSafe/forest/pull/7869): Drand and other outgoing HTTP requests (snapshot, proof parameter and actor bundle downloads) contain a `User-Agent` header defined as `forest/<version>`.
