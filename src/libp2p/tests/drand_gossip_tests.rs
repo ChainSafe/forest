@@ -11,7 +11,9 @@ use libp2p::{
 };
 use libp2p_swarm_test::SwarmExt as _;
 
-use super::gossip_validation_test::gossip_message_event;
+use super::{
+    gossip_validation_test::gossip_message_event, gossipsub_filter_test::unfiltered_swarm,
+};
 use crate::{
     beacon::{
         gossipsub::{
@@ -37,18 +39,6 @@ fn forest_node(drand_topic: &IdentTopic) -> Swarm<Gossipsub> {
     }
     node.behaviour_mut().subscribe(drand_topic).unwrap();
     node
-}
-
-fn plain_peer(topic: &IdentTopic) -> Swarm<gossipsub::Behaviour> {
-    let mut peer = Swarm::new_ephemeral_tokio(|id| {
-        gossipsub::Behaviour::new(
-            gossipsub::MessageAuthenticity::Signed(id),
-            gossipsub::ConfigBuilder::default().build().unwrap(),
-        )
-        .unwrap()
-    });
-    peer.behaviour_mut().subscribe(topic).unwrap();
-    peer
 }
 
 fn drand_topic() -> TopicHash {
@@ -101,12 +91,8 @@ async fn drand_round_is_handed_to_drand_gossip() {
 #[tokio::test]
 async fn only_verified_rounds_are_forwarded() {
     let (drand, schedule) = fake_drand_schedule();
-    let topic = IdentTopic::new(format!("{PUBSUB_DRAND_STR}/{}", drand.chain_info_hash()));
-    let hash = topic.hash();
-    assert_eq!(
-        crate::beacon::gossipsub::drand_topic(&schedule),
-        Some(hash.clone())
-    );
+    let hash = crate::beacon::gossipsub::drand_topic(&schedule).expect("unchained beacon");
+    let topic = IdentTopic::new(hash.as_str());
 
     let queue = drand_queue(&hash, 16);
     let (network_tx, network_rx) = flume::unbounded();
@@ -118,8 +104,10 @@ async fn only_verified_rounds_are_forwarded() {
     let (tx, _rx) = flume::unbounded();
 
     let mut node = forest_node(&topic);
-    let mut relay = plain_peer(&topic);
-    let mut observer = plain_peer(&topic);
+    let mut relay = unfiltered_swarm();
+    let mut observer = unfiltered_swarm();
+    relay.behaviour_mut().subscribe(&topic).unwrap();
+    observer.behaviour_mut().subscribe(&topic).unwrap();
     node.listen().with_memory_addr_external().await;
     relay.connect(&mut node).await;
     observer.connect(&mut node).await;
@@ -182,15 +170,17 @@ async fn only_verified_rounds_are_forwarded() {
 
     assert_eq!(delivered, vec![valid], "only the valid round is forwarded");
 
-    let expected = [
-        (MessageAcceptance::Reject, 1),
-        (MessageAcceptance::Accept, 1),
-        (MessageAcceptance::Ignore, 0),
-    ];
-    for (acc, exp_count) in &expected {
-        let actual_count = verdicts.iter().filter(|v| *v == acc).count();
-        assert_eq!(actual_count, *exp_count, "{acc:?} verdicts");
-    }
+    assert_eq!(
+        verdicts,
+        [MessageAcceptance::Reject, MessageAcceptance::Accept],
+        "the forged round is rejected, then the valid one accepted"
+    );
+
+    let relay_score = node.behaviour().peer_score(relay.local_peer_id());
+    assert!(
+        relay_score.is_some_and(|score| score < 0.0),
+        "the forged round should penalise the relay, score {relay_score:?}"
+    );
 
     assert!(schedule.unchained_beacon().unwrap().has_round(EPOCH_ROUND));
 }
