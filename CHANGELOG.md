@@ -41,6 +41,8 @@
 
 ### Fixed
 
+- [#7942](https://github.com/ChainSafe/forest/pull/7942): `Filecoin.SyncSubmitBlock` rejects blocks that do not survive a CBOR round trip with an invalid-params error.
+
 - [#7943](https://github.com/ChainSafe/forest/pull/7943): `Filecoin.MinerCreateBlock` rejects block templates with message params over 2 MiB with an invalid-params error, and no longer crashes the node on a header it cannot encode.
 
 - [#7939](https://github.com/ChainSafe/forest/pull/7939): Messages whose params exceed 2 MiB are rejected when decoded, matching Lotus.

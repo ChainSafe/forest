@@ -5,28 +5,39 @@ use super::*;
 use crate::chain::AtFinalityResolution;
 use crate::prelude::*;
 use crate::shim::address::Payload;
-use bls_signatures::{PublicKey as BlsPublicKey, Serialize as _};
+use crate::shim::fvm_shared_latest::address::BLS_PUB_LEN;
 
 impl StateManager {
-    /// Returns a BLS public key from provided address
-    pub fn get_bls_public_key(
-        db: &(impl Blockstore + ShallowClone),
+    /// Returns the BLS public key of `addr`, resolving an ID address against `ts` like
+    /// [`Self::resolve_to_deterministic_address_uncached`].
+    pub async fn get_bls_public_key(
+        &self,
         addr: Address,
-        state_cid: Cid,
-    ) -> Result<BlsPublicKey, Error> {
-        let state =
-            StateTree::new_from_root(db, &state_cid).map_err(|e| Error::Other(e.to_string()))?;
-        let kaddr = state
-            .resolve_to_deterministic_address(db, addr)
-            .context("Failed to resolve key address")?;
+        ts: &Tipset,
+    ) -> anyhow::Result<[u8; BLS_PUB_LEN]> {
+        let resolved = self
+            .resolve_to_deterministic_address_uncached(addr, ts)
+            .await
+            .with_context(|| format!("resolving BLS sender {addr}"))?;
+        let Payload::BLS(key) = resolved.into_payload() else {
+            anyhow::bail!("{addr} does not resolve to a BLS address");
+        };
+        Ok(key)
+    }
 
-        match kaddr.into_payload() {
-            Payload::BLS(key) => BlsPublicKey::from_bytes(&key)
-                .context("Failed to construct bls public key")
-                .map_err(Error::from),
-            _ => Err(Error::state(
-                "Address must be BLS address to load bls public key",
-            )),
+    /// Like [`Self::resolve_to_deterministic_address`] but bypasses the ID cache, which is keyed
+    /// by ID alone, so a cached answer ignores `ts`. Block validation must use this, as Lotus
+    /// [`ResolveToDeterministicAddress`](https://github.com/filecoin-project/lotus/blob/6a8b57bf415c298b8908013df3ef3ea1a1a977dc/chain/stmgr/stmgr.go#L331-L369) does.
+    pub async fn resolve_to_deterministic_address_uncached(
+        &self,
+        address: Address,
+        ts: &Tipset,
+    ) -> anyhow::Result<Address> {
+        match address.protocol() {
+            crate::shim::address::Protocol::ID => {
+                self.resolve_id_address_at_tipset(address, ts).await
+            }
+            _ => self.resolve_to_deterministic_address(address, ts).await,
         }
     }
 
@@ -47,6 +58,8 @@ impl StateManager {
 
     /// Similar to [`StateTree::resolve_to_deterministic_address`] but does not allow [`crate::shim::address::Protocol::Actor`] type of addresses.
     /// Uses the [`Tipset`] `ts` to generate the VM state.
+    /// Caches finality-deep ID resolutions; block validation must use
+    /// [`Self::resolve_to_deterministic_address_uncached`] instead.
     pub async fn resolve_to_deterministic_address(
         &self,
         address: Address,
@@ -252,6 +265,19 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(resolved, bls_b);
+    }
+
+    #[tokio::test]
+    async fn uncached_resolution_ignores_poisoned_cache() {
+        let (sm, head, bls_a, bls_b) = setup_with_finality(1);
+        sm.id_to_deterministic_address_cache()
+            .unwrap()
+            .insert(OLD_ACTOR, bls_b);
+        let resolved = sm
+            .resolve_to_deterministic_address_uncached(Address::new_id(OLD_ACTOR), &head)
+            .await
+            .unwrap();
+        assert_eq!(resolved, bls_a);
     }
 
     #[tokio::test]

@@ -10,7 +10,7 @@ use crate::libp2p::{IdentTopic, NetworkMessage, PUBSUB_BLOCK_STR};
 use crate::prelude::*;
 use crate::rpc::{ApiPaths, Ctx, Permission, RpcMethod, ServerError};
 use enumflags2::BitFlags;
-use fvm_ipld_encoding::to_vec;
+use fvm_ipld_encoding::{from_slice, to_vec};
 use std::time::Duration;
 use tokio::sync::broadcast::error::RecvError;
 pub use types::*;
@@ -119,8 +119,6 @@ impl RpcMethod<1> for SyncSubmitBlock {
     type Params = (GossipBlock,);
     type Ok = ();
 
-    // NOTE: This currently skips all the sanity-checks and directly passes the message onto the
-    // swarm.
     async fn handle(
         ctx: Ctx,
         (block_msg,): Self::Params,
@@ -128,6 +126,13 @@ impl RpcMethod<1> for SyncSubmitBlock {
     ) -> Result<Self::Ok, ServerError> {
         let genesis_network_name = ctx.chain_config().network.genesis_name();
         let encoded_message = to_vec(&block_msg)?;
+        // JSON skips the size limits CBOR decoding enforces, so peers could not read this block back.
+        from_slice::<GossipBlock>(&encoded_message).map_err(|e| {
+            ServerError::invalid_params(
+                format!("submitted block does not decode from its CBOR encoding: {e}"),
+                None,
+            )
+        })?;
         let pubsub_block_str = format!("{PUBSUB_BLOCK_STR}/{genesis_network_name}");
         let (bls_messages, secp_messages) =
             chain::store::block_messages(ctx.db(), &block_msg.header)?;
@@ -233,6 +238,29 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(reason, "bad");
+    }
+
+    #[tokio::test]
+    async fn submit_block_rejects_block_that_does_not_decode() {
+        use crate::blocks::{CachingBlockHeader, RawBlockHeader};
+        use crate::shim::crypto::Signature;
+
+        let (ctx, _) = ctx();
+        let block = GossipBlock {
+            header: CachingBlockHeader::new(RawBlockHeader {
+                bls_aggregate: Some(Signature::new_bls(vec![0; 200])),
+                ..Default::default()
+            }),
+            bls_messages: vec![],
+            secpk_messages: vec![],
+        };
+        let err = SyncSubmitBlock::handle(ctx, (block,), &Default::default())
+            .await
+            .unwrap_err();
+        assert_eq!(
+            err.known_code(),
+            jsonrpsee::types::error::ErrorCode::InvalidParams
+        );
     }
 
     #[tokio::test]
