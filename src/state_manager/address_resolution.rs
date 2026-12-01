@@ -25,8 +25,8 @@ impl StateManager {
         BlsPublicKey::from_bytes(&key).with_context(|| format!("invalid BLS public key for {addr}"))
     }
 
-    /// Like [`Self::resolve_to_deterministic_address`] but bypasses the ID cache, which RPC
-    /// calls at arbitrary tipsets fill. Block validation must use this, as Lotus
+    /// Like [`Self::resolve_to_deterministic_address`] but bypasses the ID cache, which is keyed
+    /// by ID alone, so a cached answer ignores `ts`. Block validation must use this, as Lotus
     /// [`ResolveToDeterministicAddress`](https://github.com/filecoin-project/lotus/blob/6a8b57bf415c298b8908013df3ef3ea1a1a977dc/chain/stmgr/stmgr.go#L331-L369) does.
     pub async fn resolve_to_deterministic_address_uncached(
         &self,

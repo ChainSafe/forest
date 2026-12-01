@@ -539,7 +539,7 @@ async fn check_block_messages(
         let key_addr = state_manager
             .resolve_to_deterministic_address_uncached(msg.from(), &base_tipset)
             .await
-            .map_err(|e| TipsetSyncerError::ResolvingAddressFromMessage(e.to_string()))?;
+            .map_err(|e| TipsetSyncerError::ResolvingAddressFromMessage(format!("{e:#}")))?;
         // SecP256K1 Signature validation
         msg.signature()
             .authenticate_msg(eth_chain_id, msg, &key_addr)
@@ -755,10 +755,17 @@ mod tests {
         }
 
         fn block_with(epoch: ChainEpoch, secp_message: SignedMessage) -> Arc<Block> {
+            let messages = TipsetValidator::compute_msg_root(
+                &MemoryDB::default(),
+                [],
+                [secp_message.signed_cid()],
+            )
+            .unwrap();
             Arc::new(Block {
                 header: CachingBlockHeader::new(RawBlockHeader {
                     epoch,
                     bls_aggregate: Some(Signature::new_bls(vec![0; BLS_SIG_LEN])),
+                    messages,
                     ..Default::default()
                 }),
                 bls_messages: vec![],
@@ -778,33 +785,26 @@ mod tests {
                 .unwrap_err()
         }
 
-        /// The block's only BLS message is sent by f0100, an account that executing the base
-        /// tipset creates: it is absent from the base tipset's parent state and present only in
-        /// the base tipset's computed state. Validation must take the sender's key from that
-        /// computed state, so a block whose aggregate signs the message passes and one whose
-        /// aggregate signs other data fails. A different key cached for f0100 must be ignored.
-        #[tokio::test]
-        async fn bls_sender_created_in_parent_tipset() {
+        /// Creates f0100 with `key_address` in the base tipset's computed state only, as if executing
+        /// the base tipset created it, caches the wrong `cached_address` for f0100, which block
+        /// validation must ignore, and returns a message f0100 sends.
+        fn sender_created_in_parent_tipset(
+            key_address: Address,
+            cached_address: Address,
+        ) -> (StateManager, Tipset, Message) {
             use crate::shim::econ::TokenAmount;
             use crate::shim::state_tree::ActorState;
             use crate::test_utils::account_actor_code;
             use crate::utils::db::CborStoreExt as _;
-            use bls_signatures::{PrivateKey, Serialize as _};
 
-            let chain_config = chain_config();
-            let epoch = first_epoch_at_nv28(&chain_config);
-            let (state_manager, base_tipset) = empty_state_manager(chain_config);
+            let (state_manager, base_tipset) = empty_state_manager(chain_config());
             let db = state_manager.db();
-            let key = PrivateKey::new([42; 32]);
             let sender = Address::new_id(100);
             let account_state = db
                 .put_cbor_default(&fil_actor_account_state::v10::State {
-                    address: Address::new_bls(&key.public_key().as_bytes())
-                        .unwrap()
-                        .into(),
+                    address: key_address.into(),
                 })
                 .unwrap();
-            // The base tipset's computed state is its parent state plus the new account.
             let mut tree = StateTree::new_from_root(db, base_tipset.parent_state()).unwrap();
             assert!(tree.get_actor(&sender).unwrap().is_none());
             tree.set_actor(
@@ -826,15 +826,36 @@ mod tests {
                     executed_messages: Arc::new(vec![]),
                 },
             );
+            state_manager
+                .id_to_deterministic_address_cache()
+                .unwrap()
+                .insert(sender.id().unwrap(), cached_address);
+            let message = Message::builder()
+                .from(sender)
+                .to(Address::new_id(99))
+                .gas_limit(1_000_000)
+                .build();
+            (state_manager, base_tipset, message)
+        }
 
-            let message = Arc::new(
-                Message::builder()
-                    .from(sender)
-                    .to(Address::new_id(99))
-                    .gas_limit(1_000_000)
-                    .build(),
+        /// The block's only BLS message is sent by f0100, which exists only in the base tipset's
+        /// computed state. A block whose aggregate signs the message with the sender's key there passes,
+        /// and one whose aggregate signs other data fails.
+        #[tokio::test]
+        async fn bls_sender_created_in_parent_tipset() {
+            use bls_signatures::{PrivateKey, Serialize as _};
+
+            let bls_address =
+                |key: &PrivateKey| Address::new_bls(&key.public_key().as_bytes()).unwrap();
+            let key = PrivateKey::new([42; 32]);
+            let (state_manager, base_tipset, message) = sender_created_in_parent_tipset(
+                bls_address(&key),
+                bls_address(&PrivateKey::new([7; 32])),
             );
-            let messages = TipsetValidator::compute_msg_root(db, [message.cid()], []).unwrap();
+            let epoch = first_epoch_at_nv28(state_manager.chain_config());
+            let message = Arc::new(message);
+            let messages =
+                TipsetValidator::compute_msg_root(state_manager.db(), [message.cid()], []).unwrap();
             let block_signed_over = |payload: &[u8]| {
                 Arc::new(Block {
                     header: CachingBlockHeader::new(RawBlockHeader {
@@ -847,12 +868,6 @@ mod tests {
                     secp_messages: vec![],
                 })
             };
-            // Block validation must not read the ID cache, so a wrong key cached for f0100 is ignored.
-            let other_key = PrivateKey::new([7; 32]).public_key().as_bytes();
-            state_manager
-                .id_to_deterministic_address_cache()
-                .unwrap()
-                .insert(100, Address::new_bls(&other_key).unwrap());
 
             check_block_messages(
                 state_manager.shallow_clone(),
@@ -869,6 +884,48 @@ mod tests {
                 )
                 .await,
                 Err(TipsetSyncerError::BlsAggregateSignatureInvalid(..))
+            ));
+        }
+
+        /// The SECP counterpart of `bls_sender_created_in_parent_tipset`: a message signed with
+        /// the sender's key in the computed state passes, and one signed with the cached key fails.
+        #[tokio::test]
+        async fn secp_sender_created_in_parent_tipset() {
+            use crate::key_management::{generate_key, sign};
+
+            let key = generate_key(SignatureType::Secp256k1).unwrap();
+            let cached_key = generate_key(SignatureType::Secp256k1).unwrap();
+            let (state_manager, base_tipset, message) =
+                sender_created_in_parent_tipset(key.address, cached_key.address);
+            let epoch = first_epoch_at_nv28(state_manager.chain_config());
+            let block_signed_with = |private_key: &[u8]| {
+                let signature = sign(
+                    SignatureType::Secp256k1,
+                    private_key,
+                    &message.cid().to_bytes(),
+                )
+                .unwrap();
+                block_with(
+                    epoch,
+                    SignedMessage::new_unchecked(message.clone(), signature),
+                )
+            };
+
+            check_block_messages(
+                state_manager.shallow_clone(),
+                block_signed_with(key.key_info.private_key()),
+                base_tipset.clone(),
+            )
+            .await
+            .unwrap();
+            assert!(matches!(
+                check_block_messages(
+                    state_manager,
+                    block_signed_with(cached_key.key_info.private_key()),
+                    base_tipset
+                )
+                .await,
+                Err(TipsetSyncerError::MessageSignatureInvalid(..))
             ));
         }
 

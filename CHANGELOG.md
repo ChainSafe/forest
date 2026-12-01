@@ -41,6 +41,8 @@
 
 ### Fixed
 
+- [#7942](https://github.com/ChainSafe/forest/pull/7942): `Filecoin.SyncSubmitBlock` rejects blocks that do not survive a CBOR round trip with an invalid-params error.
+
 - [#7917](https://github.com/ChainSafe/forest/pull/7917): `StateSearchMsg` and `StateSearchMsgLimited` leave `ReturnDec` null, matching Lotus.
 
 - [#7887](https://github.com/ChainSafe/forest/issues/7887): `forest-cli info show` no longer crashes when the client's clock is behind the node's start time.
