@@ -5,7 +5,7 @@ use super::*;
 use crate::chain::AtFinalityResolution;
 use crate::prelude::*;
 use crate::shim::address::Payload;
-use bls_signatures::{PublicKey as BlsPublicKey, Serialize as _};
+use crate::shim::fvm_shared_latest::address::BLS_PUB_LEN;
 
 impl StateManager {
     /// Returns the BLS public key of `addr`, resolving an ID address against `ts` like
@@ -14,7 +14,7 @@ impl StateManager {
         &self,
         addr: Address,
         ts: &Tipset,
-    ) -> anyhow::Result<BlsPublicKey> {
+    ) -> anyhow::Result<[u8; BLS_PUB_LEN]> {
         let resolved = self
             .resolve_to_deterministic_address_uncached(addr, ts)
             .await
@@ -22,7 +22,7 @@ impl StateManager {
         let Payload::BLS(key) = resolved.into_payload() else {
             anyhow::bail!("{addr} does not resolve to a BLS address");
         };
-        BlsPublicKey::from_bytes(&key).with_context(|| format!("invalid BLS public key for {addr}"))
+        Ok(key)
     }
 
     /// Like [`Self::resolve_to_deterministic_address`] but bypasses the ID cache, which is keyed

@@ -7,7 +7,6 @@ use super::version::NetworkVersion;
 use crate::eth::{EthChainId, EthTx};
 use crate::message::{MessageRead as _, SignedMessage};
 use anyhow::{Context, ensure};
-use bls_signatures::{PublicKey as BlsPublicKey, Signature as BlsSignature};
 use cid::Cid;
 pub use fil_actors_shared::v19::runtime::DomainSeparationTag;
 use fvm_ipld_encoding::{
@@ -15,6 +14,7 @@ use fvm_ipld_encoding::{
     repr::{Deserialize_repr, Serialize_repr},
     ser, strict_bytes,
 };
+use fvm_shared_latest::address::BLS_PUB_LEN;
 pub use fvm_shared_latest::crypto::signature::BLS_SIG_LEN;
 pub use fvm_shared3::TICKET_RANDOMNESS_LOOKBACK;
 use get_size2::GetSize;
@@ -211,26 +211,16 @@ impl Signature {
 /// [`VerifyBlsAggregate`](https://github.com/filecoin-project/lotus/blob/a277be4961eb217bd1586c1c9630cda2e33dde08/chain/consensus/utils.go#L19-L44):
 /// only the first [`BLS_SIG_LEN`] bytes are verified, the signature type and any trailing bytes
 /// are ignored, and a shorter signature is rejected even when `data` is empty.
-pub fn verify_bls_aggregate(data: &[&[u8]], pub_keys: &[BlsPublicKey], sig: &Signature) -> bool {
-    use bls_signatures::Serialize as _;
-
-    // If the number of public keys and data does not match, then return false
-    if data.len() != pub_keys.len() {
-        return false;
-    }
-    let Some(prefix) = sig.bytes().get(..BLS_SIG_LEN) else {
+pub fn verify_bls_aggregate(
+    data: &[&[u8]],
+    pub_keys: &[[u8; BLS_PUB_LEN]],
+    sig: &Signature,
+) -> bool {
+    let Some(prefix) = sig.bytes().first_chunk::<BLS_SIG_LEN>() else {
         return false;
     };
-    if data.is_empty() {
-        return true;
-    }
-
-    let Ok(bls_sig) = BlsSignature::from_bytes(prefix) else {
-        return false;
-    };
-
-    // Does the aggregate verification
-    bls_signatures::verify_messages(&bls_sig, data, pub_keys)
+    fvm_shared_latest::crypto::signature::ops::verify_bls_aggregate(prefix, pub_keys, data)
+        .unwrap_or(false)
 }
 
 /// Returns `String` error if a BLS signature is invalid.
@@ -344,7 +334,7 @@ mod tests {
     const TEST_CHAIN_ID: EthChainId = calibnet::ETH_CHAIN_ID;
 
     /// Two messages, their signers' public keys, and the 96-byte aggregate of both signatures.
-    fn two_signed_messages() -> ([&'static [u8]; 2], Vec<BlsPublicKey>, Vec<u8>) {
+    fn two_signed_messages() -> ([&'static [u8]; 2], Vec<[u8; BLS_PUB_LEN]>, Vec<u8>) {
         use bls_signatures::{PrivateKey, Serialize as _};
         use itertools::Itertools as _;
 
@@ -358,7 +348,9 @@ mod tests {
         let aggregate = bls_signatures::aggregate(&signatures).unwrap().as_bytes();
         (
             data,
-            keys.iter().map(PrivateKey::public_key).collect_vec(),
+            keys.iter()
+                .map(|key| key.public_key().as_bytes().try_into().unwrap())
+                .collect_vec(),
             aggregate,
         )
     }
