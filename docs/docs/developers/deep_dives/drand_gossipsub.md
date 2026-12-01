@@ -111,4 +111,4 @@ flowchart TB
 | Ignore  | no        | no               | what an honest peer may send that we can't use: rounds no block can carry, stale ones, duplicates |
 | Reject  | no        | yes              | what no honest peer sends: undecodable payloads, bad or forged signatures                         |
 
-Only unchained networks (`quicknet`) are gossiped. As in Lotus there is no time window: a round only has to be newer than the last one accepted, so a slow local clock never loses a round, and a forged one is rejected by its signature.
+Forest only listens to its unchained network (`quicknet`). As in Lotus there is no time window: a round only has to be newer than the last one accepted, so a slow local clock never loses a round, and a forged one is rejected by its signature.

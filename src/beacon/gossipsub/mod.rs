@@ -28,8 +28,8 @@
 //! 5. The signature is verified against the public key of the `drand` network. A valid round is
 //!    accepted and cached; any other is rejected.
 //!
-//! Only unchained networks such as `quicknet` are gossiped: their rounds verify on their own,
-//! while a chained round needs the previous signature.
+//! Forest only listens to its unchained network, such as `quicknet`: its rounds verify on their
+//! own, while a chained round needs the previous signature.
 
 mod metrics;
 
