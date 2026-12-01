@@ -41,6 +41,8 @@
 
 ### Fixed
 
+- [#7948](https://github.com/ChainSafe/forest/pull/7948): Block headers and gossip blocks whose arrays exceed 8192 entries or whose PoSt proofs exceed 2 MiB are rejected when decoded, matching Lotus.
+
 - [#7943](https://github.com/ChainSafe/forest/pull/7943): `Filecoin.MinerCreateBlock` rejects block templates with message params over 2 MiB with an invalid-params error, and no longer crashes the node on a header it cannot encode.
 
 - [#7939](https://github.com/ChainSafe/forest/pull/7939): Messages whose params exceed 2 MiB are rejected when decoded, matching Lotus.
