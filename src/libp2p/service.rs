@@ -40,7 +40,7 @@ use super::{
     connection_manager::{ConnectionManager, PeerValue},
     discovery::{DerivedDiscoveryBehaviourEvent, PeerInfo},
 };
-use crate::beacon::gossipsub::{DrandGossipRound, PUBSUB_DRAND_STR};
+use crate::beacon::gossipsub::{DrandGossipMessage, PUBSUB_DRAND_STR};
 use crate::libp2p::{
     PeerManager, PeerOperation,
     chain_exchange::ChainExchangeBehaviour,
@@ -166,7 +166,7 @@ pub enum NetworkMessage {
     JSONRPCRequest {
         method: NetRPCMethods,
     },
-    GossipVerdict(Verdict),
+    GossipVerdict(GossipVerdict),
 }
 
 /// Network RPC API methods used to gather data from libp2p node.
@@ -196,8 +196,8 @@ pub struct Libp2pService {
     network_sender_in: Sender<NetworkMessage>,
     network_receiver_out: flume::Receiver<NetworkEvent>,
     network_sender_out: Sender<NetworkEvent>,
-    drand_gossip_receiver_out: flume::Receiver<DrandGossipRound>,
-    drand_gossip_sender_out: Sender<DrandGossipRound>,
+    drand_gossip_receiver_out: flume::Receiver<DrandGossipMessage>,
+    drand_gossip_sender_out: Sender<DrandGossipMessage>,
     network_name: String,
     genesis_cid: Cid,
 }
@@ -431,7 +431,7 @@ impl Libp2pService {
     }
 
     /// Returns a receiver to listen to the `drand` rounds gossiped to the service.
-    pub fn drand_gossip_receiver(&self) -> flume::Receiver<DrandGossipRound> {
+    pub fn drand_gossip_receiver(&self) -> flume::Receiver<DrandGossipMessage> {
         self.drand_gossip_receiver_out.clone()
     }
 
@@ -569,7 +569,7 @@ async fn handle_network_message(
                 None,
             );
         }
-        NetworkMessage::GossipVerdict(Verdict {
+        NetworkMessage::GossipVerdict(GossipVerdict {
             message_id,
             source,
             acceptance,
@@ -715,7 +715,7 @@ async fn handle_discovery_event(
 
 /// Verdict for a gossiped message.
 #[derive(Debug)]
-pub struct Verdict {
+pub struct GossipVerdict {
     pub(crate) message_id: MessageId,
     pub(crate) source: PeerId,
     pub(crate) acceptance: MessageAcceptance,
@@ -728,8 +728,8 @@ pub(in crate::libp2p) async fn handle_gossip_event(
     network_sender_out: &Sender<NetworkEvent>,
     pubsub_block_str: &str,
     pubsub_msg_str: &str,
-    drand_gossip_sender_out: &Sender<DrandGossipRound>,
-) -> Option<Verdict> {
+    drand_gossip_sender_out: &Sender<DrandGossipMessage>,
+) -> Option<GossipVerdict> {
     let gossipsub::Event::Message {
         propagation_source: source,
         message_id,
@@ -743,7 +743,7 @@ pub(in crate::libp2p) async fn handle_gossip_event(
     let message = message.data;
 
     if topic.starts_with(PUBSUB_DRAND_STR) {
-        let round = DrandGossipRound {
+        let round = DrandGossipMessage {
             message_id,
             source,
             data: message,
@@ -752,7 +752,7 @@ pub(in crate::libp2p) async fn handle_gossip_event(
             Ok(()) => None,
             Err(dropped) => {
                 debug!(%source, "drand round dropped, the queue is full");
-                Some(Verdict {
+                Some(GossipVerdict {
                     message_id: dropped.into_inner().message_id,
                     source,
                     acceptance: MessageAcceptance::Ignore,
@@ -800,7 +800,7 @@ pub(in crate::libp2p) async fn handle_gossip_event(
         MessageAcceptance::Ignore
     };
 
-    Some(Verdict {
+    Some(GossipVerdict {
         message_id,
         source,
         acceptance,
@@ -1017,7 +1017,7 @@ async fn handle_forest_behaviour_event(
     )>,
     pubsub_block_str: &str,
     pubsub_msg_str: &str,
-    drand_gossip_sender_out: &Sender<DrandGossipRound>,
+    drand_gossip_sender_out: &Sender<DrandGossipMessage>,
 ) {
     match event {
         ForestBehaviourEvent::Discovery(discovery_out) => {
@@ -1030,7 +1030,7 @@ async fn handle_forest_behaviour_event(
             .await
         }
         ForestBehaviourEvent::Gossipsub(e) => {
-            if let Some(Verdict {
+            if let Some(GossipVerdict {
                 message_id,
                 source,
                 acceptance,

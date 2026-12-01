@@ -7,11 +7,10 @@ use libp2p::{
 };
 
 use crate::{
-    beacon::gossipsub::test_utils::assert_verdict,
     blocks::{CachingBlockHeader, GossipBlock, RawBlockHeader},
     libp2p::{
         NetworkEvent, PubsubMessage, PubsubTopic,
-        service::{Verdict, handle_gossip_event},
+        service::{GossipVerdict, handle_gossip_event},
     },
     message::SignedMessage,
     shim::{
@@ -98,7 +97,7 @@ async fn filecoin_gossip_verdicts(
     let (tx, rx) = flume::unbounded();
     let (drand_tx, drand_rx) = flume::bounded(1);
 
-    let Verdict {
+    let GossipVerdict {
         acceptance: verdict,
         ..
     } = handle_gossip_event(
@@ -111,7 +110,7 @@ async fn filecoin_gossip_verdicts(
     .await
     .expect("an immediate verdict");
 
-    assert_verdict(&verdict, expected);
+    assert_eq!(verdict, expected);
     assert!(drand_rx.is_empty(), "nothing is queued for drand");
     match rx.try_recv() {
         Ok(NetworkEvent::PubsubMessage {

@@ -9,7 +9,7 @@ use super::gossip_validation_test::gossip_message_event;
 use crate::{
     beacon::gossipsub::{
         DrandGossip, PUBSUB_DRAND_STR,
-        test_utils::{EPOCH_ROUND, assert_verdict, fake_drand_schedule},
+        test_utils::{EPOCH_ROUND, fake_drand_schedule},
     },
     libp2p::{NetworkMessage, service::handle_gossip_event},
 };
@@ -48,7 +48,7 @@ async fn drand_round_is_handed_to_drand_gossip() {
     let NetworkMessage::GossipVerdict(verdict) = message else {
         panic!("unexpected message: {message:?}");
     };
-    assert_verdict(&verdict.acceptance, MessageAcceptance::Accept);
+    assert_eq!(verdict.acceptance, MessageAcceptance::Accept);
 }
 
 /// A full queue drops the round instead of blocking the service.
@@ -71,5 +71,5 @@ async fn full_queue_ignores_the_round() {
         .await
         .expect("the service must not wait for the queue")
         .expect("a verdict");
-    assert_verdict(&verdict.acceptance, MessageAcceptance::Ignore);
+    assert_eq!(verdict.acceptance, MessageAcceptance::Ignore);
 }

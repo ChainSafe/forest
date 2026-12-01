@@ -375,7 +375,7 @@ fn start_chain_follower_service(
     maybe_prefill_rpc_caches(services, opts, config, chain_follower);
 }
 
-fn maybe_start_drand_gossip_service(
+fn start_drand_gossip_service(
     services: &mut JoinSet<anyhow::Result<()>>,
     p2p_service: &Libp2pService,
     ctx: &AppContext,
@@ -859,7 +859,7 @@ pub(super) async fn start_services(
     if !opts.stateless {
         ensure_proof_params_downloaded().await?;
     }
-    maybe_start_drand_gossip_service(&mut services, &p2p_service, &ctx);
+    start_drand_gossip_service(&mut services, &p2p_service, &ctx);
     services.spawn(p2p_service.run());
     start_chain_follower_service(&mut services, opts, &config, chain_follower);
     // blocking until any of the services returns an error,

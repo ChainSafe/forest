@@ -321,9 +321,8 @@ impl DrandBeacon {
         until_epoch_ts < self.interval
     }
 
-    /// Verify-and-cache a freshly fetched entry: `verify_entries` inserts the verified epoch
-    /// rounds into `verified_beacons`. Only unchained rounds verify
-    /// standalone, so chained ones are skipped.
+    /// Verify-and-cache a freshly fetched entry: `verify_entries` inserts verified rounds
+    /// into `verified_beacons`. Only unchained rounds verify standalone, so chained ones are skipped.
     fn cache_fetched_entry(&self, entry: &BeaconEntry) {
         if !self.network.is_unchained() {
             return;
@@ -346,8 +345,7 @@ impl Beacon for DrandBeacon {
     }
 
     /// Verifies the signature of every entry. Returns `Ok(true)` when all are correct, it
-    /// also caches the round and signature of each entry whose round can be part of a block, see
-    /// [`Self::is_epoch_round`].
+    /// also caches the round and signature of each entry.
     fn verify_entries<'a>(
         &self,
         entries: &'a [BeaconEntry],
@@ -407,10 +405,8 @@ impl Beacon for DrandBeacon {
                 tracing::warn!(%capacity, validated_len=%validated.len(), "verified_beacons.capacity() is too small");
             }
             for entry in validated {
-                if self.is_epoch_round(entry.round()) {
-                    self.verified_beacons
-                        .insert(entry.round(), Arc::new(entry.clone()));
-                }
+                self.verified_beacons
+                    .insert(entry.round(), Arc::new(entry.clone()));
             }
         }
 

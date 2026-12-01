@@ -3,6 +3,7 @@
 
 use std::sync::LazyLock;
 
+use libp2p::gossipsub::MessageAcceptance;
 use prometheus_client::{
     encoding::EncodeLabelSet,
     metrics::{counter::Counter, family::Family},
@@ -15,8 +16,19 @@ pub(super) enum Reason {
     Verified,
     InvalidSignature,
     Malformed,
+    OffEpoch,
     Stale,
     Duplicate,
+}
+
+impl From<Reason> for MessageAcceptance {
+    fn from(reason: Reason) -> Self {
+        match reason {
+            Reason::Verified => MessageAcceptance::Accept,
+            Reason::InvalidSignature | Reason::Malformed => MessageAcceptance::Reject,
+            Reason::OffEpoch | Reason::Stale | Reason::Duplicate => MessageAcceptance::Ignore,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
