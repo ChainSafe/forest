@@ -335,6 +335,19 @@ impl Serialize for Message {
     }
 }
 
+impl Message {
+    /// Fails when `params` exceed the limit Lotus enforces when encoding or decoding a message,
+    /// so such a message is never on its chain.
+    pub fn check_params_len(params: &RawBytes) -> anyhow::Result<()> {
+        let len = params.bytes().len();
+        anyhow::ensure!(
+            len <= BYTE_ARRAY_MAX_LEN,
+            "Message params are {len} bytes, more than the limit of {BYTE_ARRAY_MAX_LEN}"
+        );
+        Ok(())
+    }
+}
+
 impl<'de> Deserialize<'de> for Message {
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
@@ -352,13 +365,7 @@ impl<'de> Deserialize<'de> for Message {
             method_num,
             params,
         ) = Deserialize::deserialize(deserializer)?;
-        // Lotus cannot decode larger params, so such a message is never on its chain.
-        let params_len = RawBytes::bytes(&params).len();
-        if params_len > BYTE_ARRAY_MAX_LEN {
-            return Err(serde::de::Error::custom(format!(
-                "Message params are {params_len} bytes, more than the limit of {BYTE_ARRAY_MAX_LEN}"
-            )));
-        }
+        Self::check_params_len(&params).map_err(serde::de::Error::custom)?;
         Ok(Self {
             encoded: Memo::default(),
             version,
