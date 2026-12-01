@@ -4,29 +4,12 @@
 use std::time::Duration;
 
 use libp2p::gossipsub::{
-    IdentTopic, PeerScoreParams, PeerScoreThresholds, TopicHash, TopicScoreParams,
-    score_parameter_decay,
+    IdentTopic, PeerScoreParams, PeerScoreThresholds, TopicScoreParams, score_parameter_decay,
 };
 
 use strum::IntoEnumIterator as _;
 
 use crate::{libp2p::PubsubTopic, networks::GenesisNetworkName};
-
-/// A non-Filecoin topic with its score parameters.
-#[derive(Debug, Clone)]
-pub(in crate::libp2p) struct ExtraTopic {
-    pub(in crate::libp2p) topic: IdentTopic,
-    pub(in crate::libp2p) score: TopicScoreParams,
-}
-
-impl ExtraTopic {
-    pub(in crate::libp2p) fn drand(topic: &TopicHash) -> Self {
-        Self {
-            topic: IdentTopic::new(topic.as_str()),
-            score: build_drand_topic_config(),
-        }
-    }
-}
 
 // All these parameters are copied from what Lotus has set for their Topic
 // scores. They are currently unused because enabling them causes GossipSub
@@ -128,7 +111,7 @@ fn build_drand_topic_config() -> TopicScoreParams {
 
 pub(in crate::libp2p) fn build_peer_score_params(
     network_name: &GenesisNetworkName,
-    extra: &[ExtraTopic],
+    drand_topic: Option<&IdentTopic>,
 ) -> PeerScoreParams {
     #[allow(clippy::disallowed_types)]
     let mut psp_topics = std::collections::HashMap::new();
@@ -140,8 +123,8 @@ pub(in crate::libp2p) fn build_peer_score_params(
         };
         psp_topics.insert(topic.ident(network_name).hash(), params);
     }
-    for extra in extra {
-        psp_topics.insert(extra.topic.hash(), extra.score.clone());
+    if let Some(topic) = drand_topic {
+        psp_topics.insert(topic.hash(), build_drand_topic_config());
     }
 
     PeerScoreParams {

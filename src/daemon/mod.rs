@@ -381,11 +381,14 @@ fn start_drand_gossip_service(
     p2p_service: &Libp2pService,
     ctx: &AppContext,
 ) {
-    if let Some(drand_gossip) = DrandGossip::new(
-        ctx.state_manager.beacon_schedule().clone(),
-        p2p_service.drand_gossip_receiver(),
-        p2p_service.network_sender(),
-    ) {
+    let drand_gossip = p2p_service.drand_gossip_receiver().and_then(|rounds| {
+        DrandGossip::new(
+            ctx.state_manager.beacon_schedule().clone(),
+            rounds,
+            p2p_service.network_sender(),
+        )
+    });
+    if let Some(drand_gossip) = drand_gossip {
         services.spawn(drand_gossip.run());
     }
 }

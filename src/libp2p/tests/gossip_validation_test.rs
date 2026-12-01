@@ -19,7 +19,7 @@ use crate::{
     libp2p::{
         ForestBehaviour, ForestBehaviourEvent, Libp2pConfig, NetworkEvent, NetworkMessage,
         PeerManager, PubsubMessage, PubsubTopic,
-        service::{GossipVerdict, handle_gossip_event, handle_network_message},
+        service::{DrandGossipQueue, GossipVerdict, handle_gossip_event, handle_network_message},
     },
     message::SignedMessage,
     shim::{
@@ -104,9 +104,13 @@ async fn filecoin_gossip_verdicts(
         // Another `drand` network: only the subscribed topic is queued.
         None => format!("{PUBSUB_DRAND_STR}/other-chain"),
     });
-    let drand_topic = format!("{PUBSUB_DRAND_STR}/subscribed-chain");
     let (tx, rx) = flume::unbounded();
-    let (drand_tx, drand_rx) = flume::bounded(1);
+    let (sender, receiver) = flume::bounded(1);
+    let drand_gossip = DrandGossipQueue {
+        topic: format!("{PUBSUB_DRAND_STR}/subscribed-chain"),
+        sender,
+        receiver,
+    };
 
     let GossipVerdict {
         acceptance: verdict,
@@ -116,14 +120,16 @@ async fn filecoin_gossip_verdicts(
         &tx,
         &block_topic,
         &msg_topic,
-        Some(&drand_topic),
-        &drand_tx,
+        Some(&drand_gossip),
     )
     .await
     .expect("an immediate verdict");
 
     assert_eq!(verdict, expected);
-    assert!(drand_rx.is_empty(), "nothing is queued for drand");
+    assert!(
+        drand_gossip.receiver.is_empty(),
+        "nothing is queued for drand"
+    );
     match rx.try_recv() {
         Ok(NetworkEvent::PubsubMessage {
             message: PubsubMessage::Block(_) | PubsubMessage::Message(_),
@@ -146,7 +152,7 @@ async fn accepted_verdict_forwards_the_held_message() {
     };
     let mut node = Swarm::new_ephemeral_tokio(|id| {
         // Without bootstrap peers to resolve, the constructor never waits.
-        ForestBehaviour::new(&id, &config, &NETWORK.into(), &[], peer_manager.clone())
+        ForestBehaviour::new(&id, &config, &NETWORK.into(), None, peer_manager.clone())
             .now_or_never()
             .expect("nothing to wait for")
             .expect("failed to build the behaviour")

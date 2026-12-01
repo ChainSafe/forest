@@ -39,7 +39,6 @@ use super::{
     chain_exchange::{ChainExchangeRequest, ChainExchangeResponse, make_chain_exchange_response},
     connection_manager::{ConnectionManager, PeerValue},
     discovery::{DerivedDiscoveryBehaviourEvent, PeerInfo},
-    gossip_params::ExtraTopic,
 };
 use crate::beacon::gossipsub::DrandGossipMessage;
 use crate::libp2p::{
@@ -186,6 +185,13 @@ pub enum NetRPCMethods {
     AutoNATStatus(flume::Sender<NatStatus>),
 }
 
+/// The `drand` topic the service subscribed to and the queue its rounds are handed over on.
+pub(in crate::libp2p) struct DrandGossipQueue {
+    pub(in crate::libp2p) topic: String,
+    pub(in crate::libp2p) sender: Sender<DrandGossipMessage>,
+    pub(in crate::libp2p) receiver: flume::Receiver<DrandGossipMessage>,
+}
+
 /// The `Libp2pService` listens to events from the libp2p swarm.
 pub struct Libp2pService {
     swarm: Swarm<ForestBehaviour>,
@@ -197,9 +203,7 @@ pub struct Libp2pService {
     network_sender_in: Sender<NetworkMessage>,
     network_receiver_out: flume::Receiver<NetworkEvent>,
     network_sender_out: Sender<NetworkEvent>,
-    drand_gossip_receiver_out: flume::Receiver<DrandGossipMessage>,
-    drand_gossip_sender_out: Sender<DrandGossipMessage>,
-    pubsub_drand_str: Option<String>,
+    drand_gossip: Option<DrandGossipQueue>,
     network_name: String,
     genesis_cid: Cid,
 }
@@ -214,12 +218,12 @@ impl Libp2pService {
         genesis_cid: Cid,
         drand_topic: Option<TopicHash>,
     ) -> anyhow::Result<Self> {
-        let extra_topics: Vec<ExtraTopic> = drand_topic.iter().map(ExtraTopic::drand).collect();
+        let drand_topic = drand_topic.map(|topic| IdentTopic::new(topic.into_string()));
         let behaviour = ForestBehaviour::new(
             &net_keypair,
             &config,
             &network_name,
-            &extra_topics,
+            drand_topic.as_ref(),
             peer_manager.clone(),
         )
         .await?;
@@ -242,8 +246,8 @@ impl Libp2pService {
             })
             .build();
 
-        // Subscribe to gossipsub topics with the network name suffix, and the extra ones
-        for topic in pubsub_topics(&network_name).chain(extra_topics.into_iter().map(|t| t.topic)) {
+        // Subscribe to gossipsub topics with the network name suffix, and the drand one
+        for topic in pubsub_topics(&network_name).chain(drand_topic.clone()) {
             swarm
                 .behaviour_mut()
                 .subscribe(&topic)
@@ -252,7 +256,14 @@ impl Libp2pService {
 
         let (network_sender_in, network_receiver_in) = flume::unbounded();
         let (network_sender_out, network_receiver_out) = flume::unbounded();
-        let (drand_gossip_sender_out, drand_gossip_receiver_out) = flume::bounded(16);
+        let drand_gossip = drand_topic.map(|topic| {
+            let (sender, receiver) = flume::bounded(16);
+            DrandGossipQueue {
+                topic: topic.to_string(),
+                sender,
+                receiver,
+            }
+        });
 
         // Hint at the multihash which has to go in the `/p2p/<multihash>` part of the
         // peer's multiaddress. Useful if others want to use this node to bootstrap
@@ -300,9 +311,7 @@ impl Libp2pService {
             network_sender_in,
             network_receiver_out,
             network_sender_out,
-            drand_gossip_receiver_out,
-            drand_gossip_sender_out,
-            pubsub_drand_str: drand_topic.map(TopicHash::into_string),
+            drand_gossip,
             network_name: network_name.into(),
             genesis_cid,
         })
@@ -368,8 +377,7 @@ impl Libp2pService {
                             cx_response_tx.clone(),
                             &pubsub_block_str,
                             &pubsub_msg_str,
-                            self.pubsub_drand_str.as_deref(),
-                            &self.drand_gossip_sender_out).await;
+                            self.drand_gossip.as_ref()).await;
                     },
                     Some(SwarmEvent::ConnectionEstablished { peer_id, endpoint, .. }) => {
                         self.connection_manager.on_connection_established(peer_id, endpoint.is_dialer(), Instant::now());
@@ -441,9 +449,12 @@ impl Libp2pService {
         self.network_receiver_out.clone()
     }
 
-    /// Returns a receiver to listen to the `drand` rounds gossiped to the service.
-    pub fn drand_gossip_receiver(&self) -> flume::Receiver<DrandGossipMessage> {
-        self.drand_gossip_receiver_out.clone()
+    /// Returns a receiver to listen to the `drand` rounds gossiped to the service, or `None` if
+    /// it did not subscribe to a `drand` topic.
+    pub fn drand_gossip_receiver(&self) -> Option<flume::Receiver<DrandGossipMessage>> {
+        self.drand_gossip
+            .as_ref()
+            .map(|drand| drand.receiver.clone())
     }
 
     pub fn peer_manager(&self) -> &Arc<PeerManager> {
@@ -739,8 +750,7 @@ pub(in crate::libp2p) async fn handle_gossip_event(
     network_sender_out: &Sender<NetworkEvent>,
     pubsub_block_str: &str,
     pubsub_msg_str: &str,
-    pubsub_drand_str: Option<&str>,
-    drand_gossip_sender_out: &Sender<DrandGossipMessage>,
+    drand_gossip: Option<&DrandGossipQueue>,
 ) -> Option<GossipVerdict> {
     let gossipsub::Event::Message {
         propagation_source: source,
@@ -754,13 +764,13 @@ pub(in crate::libp2p) async fn handle_gossip_event(
     let topic = message.topic.as_str();
     let message = message.data;
 
-    if Some(topic) == pubsub_drand_str {
+    if let Some(drand) = drand_gossip.filter(|drand| drand.topic == topic) {
         let message = DrandGossipMessage {
             message_id,
             source,
             data: message,
         };
-        return match drand_gossip_sender_out.try_send(message) {
+        return match drand.sender.try_send(message) {
             Ok(()) => None,
             Err(dropped) => {
                 debug!(%source, "drand round dropped, the queue is full");
@@ -1029,8 +1039,7 @@ async fn handle_forest_behaviour_event(
     )>,
     pubsub_block_str: &str,
     pubsub_msg_str: &str,
-    pubsub_drand_str: Option<&str>,
-    drand_gossip_sender_out: &Sender<DrandGossipMessage>,
+    drand_gossip: Option<&DrandGossipQueue>,
 ) {
     match event {
         ForestBehaviourEvent::Discovery(discovery_out) => {
@@ -1052,8 +1061,7 @@ async fn handle_forest_behaviour_event(
                 network_sender_out,
                 pubsub_block_str,
                 pubsub_msg_str,
-                pubsub_drand_str,
-                drand_gossip_sender_out,
+                drand_gossip,
             )
             .await
             {

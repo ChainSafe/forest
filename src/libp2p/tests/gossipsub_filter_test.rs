@@ -16,33 +16,25 @@ use libp2p_swarm_test::SwarmExt as _;
 
 use crate::{
     beacon::gossipsub::PUBSUB_DRAND_STR,
-    libp2p::{
-        Gossipsub, build_gossipsub, build_subscription_filter, gossip_params::ExtraTopic,
-        pubsub_topics,
-    },
+    libp2p::{Gossipsub, build_gossipsub, build_subscription_filter, pubsub_topics},
 };
 
 const NETWORK: &str = "testnetname";
 
-fn drand_topic() -> Vec<ExtraTopic> {
-    vec![ExtraTopic {
-        topic: IdentTopic::new(format!(
-            "{PUBSUB_DRAND_STR}/52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971"
-        )),
-        score: Default::default(),
-    }]
+fn drand_topic() -> IdentTopic {
+    IdentTopic::new(format!(
+        "{PUBSUB_DRAND_STR}/52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971"
+    ))
 }
 
 fn allowed_topics() -> Vec<IdentTopic> {
-    pubsub_topics(NETWORK)
-        .chain(drand_topic().into_iter().map(|extra| extra.topic))
-        .collect()
+    pubsub_topics(NETWORK).chain([drand_topic()]).collect()
 }
 
 /// Swarm using Forest's subscription filter (the code under test).
 fn filtered_swarm() -> Swarm<Gossipsub> {
     Swarm::new_ephemeral_tokio(|identity| {
-        build_gossipsub(&identity, &NETWORK.into(), &drand_topic())
+        build_gossipsub(&identity, &NETWORK.into(), Some(&drand_topic()))
             .expect("failed to build gossipsub")
     })
 }
@@ -106,7 +98,7 @@ async fn only_whitelisted_topics_are_tracked() {
 
 #[test]
 fn filter_allows_only_whitelisted_topics() {
-    let mut filter = build_subscription_filter(&NETWORK.into(), &drand_topic());
+    let mut filter = build_subscription_filter(&NETWORK.into(), Some(&drand_topic()));
     for topic in allowed_topics() {
         assert!(filter.can_subscribe(&topic.hash()));
     }
@@ -119,7 +111,7 @@ fn filter_allows_only_whitelisted_topics() {
 
 #[test]
 fn filter_caps_are_set() {
-    let filter = build_subscription_filter(&NETWORK.into(), &drand_topic());
+    let filter = build_subscription_filter(&NETWORK.into(), Some(&drand_topic()));
     assert_eq!(filter.max_subscribed_topics, allowed_topics().len());
     assert_eq!(filter.max_subscriptions_per_request, 100);
 }
