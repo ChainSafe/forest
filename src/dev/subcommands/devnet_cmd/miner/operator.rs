@@ -10,61 +10,69 @@
 use super::api::{Node, lotus_miner_exec};
 use super::devnet::Devnet;
 use crate::dev::subcommands::tests_cmd::helpers::{block_on, trial};
-use crate::tool::subcommands::api_cmd::generate_diff;
-use anyhow::bail;
+use anyhow::{bail, ensure};
 use itertools::Itertools as _;
 use libtest_mimic::Trial;
-use serde_json::json;
+use similar::TextDiff;
 
 /// Pairs of runs a comparison makes at most. A command reads its node's head, so the two runs of
 /// a pair differ when the head moves between them; only such a pair is run again.
 const ATTEMPTS: usize = 10;
 
-pub(super) fn tests() -> Vec<Trial> {
+pub(super) fn tests(group: &str, ignored: bool) -> Vec<Trial> {
+    let trial = |name: &str, body| {
+        trial(format!("{group}::operator::{name}"), body).with_ignored_flag(ignored)
+    };
     vec![
-        trial("operator::proving_info", || {
+        trial("proving_info", || {
             block_on(same_output(&["proving", "info"], str::to_owned))
         }),
-        trial("operator::proving_deadlines", || {
+        trial("proving_deadlines", || {
             block_on(same_output(&["proving", "deadlines"], str::to_owned))
         }),
-        trial("operator::proving_deadline", || {
+        trial("proving_deadline", || {
             block_on(same_output(&["proving", "deadline", "0"], str::to_owned))
         }),
-        trial("operator::proving_faults", || {
+        trial("proving_faults", || {
             block_on(same_output(&["proving", "faults"], str::to_owned))
         }),
-        trial("operator::sectors_list", || {
+        trial("sectors_list", || {
             block_on(same_output(&["sectors", "list"], str::to_owned))
         }),
-        trial("operator::sectors_list_upgrade_bounds", || {
+        trial("sectors_list_upgrade_bounds", || {
             block_on(same_output(
                 &["sectors", "list", "upgrade-bounds"],
                 str::to_owned,
             ))
         }),
-        trial("operator::sectors_precommits", || {
+        trial("sectors_status", || {
+            block_on(same_output(
+                &["sectors", "status", "--on-chain-info", "0"],
+                str::to_owned,
+            ))
+        }),
+        trial("sectors_precommits", || {
             block_on(same_output(&["sectors", "precommits"], str::to_owned))
         }),
-        trial("operator::sectors_check_expire", || {
+        trial("sectors_check_expire", || {
             block_on(same_output(&["sectors", "check-expire"], str::to_owned))
         }),
-        trial("operator::sectors_terminate_pending", || {
+        trial("sectors_terminate_pending", || {
             block_on(same_output(
                 &["sectors", "terminate", "pending"],
                 str::to_owned,
             ))
         }),
-        trial("operator::storage_list_sectors", || {
+        trial("storage_list_sectors", || {
             block_on(same_output(&["storage", "list", "sectors"], str::to_owned))
         }),
-        trial("operator::actor_control_list", || {
+        trial("actor_control_list", || {
             block_on(same_output(&["actor", "control", "list"], str::to_owned))
         }),
-        trial("operator::info", || {
+        trial("info", || {
             block_on(same_output(&["info"], without_wall_clock))
         }),
-        trial("operator::info_all", || {
+        trial("info_all", || {
             block_on(same_output(&["info", "all"], section_errors))
         }),
     ]
@@ -84,15 +92,14 @@ async fn same_output(args: &[&str], part: fn(&str) -> String) -> anyhow::Result<
         if forest == lotus {
             return Ok(());
         }
-        diff = generate_diff(
-            &json!(forest.lines().collect_vec()),
-            &json!(lotus.lines().collect_vec()),
+        diff = TextDiff::from_lines(&forest, &lotus)
+            .unified_diff()
+            .missing_newline_hint(false)
+            .to_string();
+        ensure!(
+            net.synced().await?.epoch() != epoch,
+            "`lotus-miner {command}` differs between the nodes at epoch {epoch} (-forest +lotus):\n{diff}"
         );
-        if net.synced().await?.epoch() == epoch {
-            bail!(
-                "`lotus-miner {command}` differs between the nodes at epoch {epoch} (-forest +lotus):\n{diff}"
-            );
-        }
     }
     bail!(
         "`lotus-miner {command}`: the head moved during each of {ATTEMPTS} pairs of runs, the last one (-forest +lotus):\n{diff}"

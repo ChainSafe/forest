@@ -675,7 +675,7 @@ pub async fn filecoin_to_eth(address: &str) -> anyhow::Result<String> {
 }
 
 /// A trial that runs `body` and reports a failure with its full error chain.
-pub fn trial(name: &'static str, body: fn() -> anyhow::Result<()>) -> Trial {
+pub fn trial(name: impl Into<String>, body: fn() -> anyhow::Result<()>) -> Trial {
     Trial::test(name, move || {
         body().map_err(|e| Failed::from(format!("{e:?}")))
     })
