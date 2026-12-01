@@ -28,7 +28,7 @@ use std::time::Duration;
 static FAKE_DRAND: LazyLock<FakeDrandServer> =
     LazyLock::new(|| FakeDrandServer::start(vec![FakeDrandChain::quicknet()]));
 
-fn new_beacon_mainnet() -> DrandBeacon {
+pub fn new_beacon_mainnet() -> DrandBeacon {
     DrandBeacon::new(
         mainnet::GENESIS_TIMESTAMP,
         EPOCH_DURATION_SECONDS as u64,

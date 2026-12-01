@@ -3,33 +3,12 @@
 
 use std::sync::LazyLock;
 
-use libp2p::gossipsub::MessageAcceptance;
 use prometheus_client::{
     encoding::EncodeLabelSet,
     metrics::{counter::Counter, family::Family},
 };
 
-/// Why a gossiped `drand` entry got its verdict.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
-#[strum(serialize_all = "snake_case")]
-pub(super) enum Reason {
-    Verified,
-    InvalidSignature,
-    Malformed,
-    OffEpoch,
-    Stale,
-    Duplicate,
-}
-
-impl From<Reason> for MessageAcceptance {
-    fn from(reason: Reason) -> Self {
-        match reason {
-            Reason::Verified => MessageAcceptance::Accept,
-            Reason::InvalidSignature | Reason::Malformed => MessageAcceptance::Reject,
-            Reason::OffEpoch | Reason::Stale | Reason::Duplicate => MessageAcceptance::Ignore,
-        }
-    }
-}
+use super::ValidationStatus;
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
 struct ReasonLabel {
@@ -47,10 +26,10 @@ static DRAND_GOSSIP_ENTRIES: LazyLock<Family<ReasonLabel, Counter>> = LazyLock::
     metric
 });
 
-pub(super) fn record(reason: Reason) {
+pub(super) fn record(status: ValidationStatus) {
     DRAND_GOSSIP_ENTRIES
         .get_or_create(&ReasonLabel {
-            reason: reason.into(),
+            reason: status.into(),
         })
         .inc();
 }

@@ -44,10 +44,32 @@ use tracing::debug;
 
 use super::{Beacon as _, BeaconEntry, BeaconSchedule, PublicRandResponse};
 use crate::libp2p::{GossipVerdict, NetworkMessage};
-use metrics::Reason;
 
 /// `gossipsub` topic prefix of a `drand` network, followed by its chain hash.
 pub(crate) const PUBSUB_DRAND_STR: &str = "/drand/pubsub/v0.0.0";
+
+/// Outcome of validating a gossiped round; it decides the verdict and labels the metric.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(serialize_all = "snake_case")]
+enum ValidationStatus {
+    Verified,
+    InvalidSignature,
+    Malformed,
+    OffEpoch,
+    Stale,
+    Duplicate,
+}
+
+impl ValidationStatus {
+    /// The `gossipsub` verdict this status is reported with.
+    fn acceptance(self) -> MessageAcceptance {
+        match self {
+            Self::Verified => MessageAcceptance::Accept,
+            Self::InvalidSignature | Self::Malformed => MessageAcceptance::Reject,
+            Self::OffEpoch | Self::Stale | Self::Duplicate => MessageAcceptance::Ignore,
+        }
+    }
+}
 
 /// A message from the `drand` topic.
 pub struct DrandGossipMessage {
@@ -89,11 +111,12 @@ impl DrandGossip {
             data,
         }) = self.messages.recv_async().await
         {
-            let acceptance = self.handle_incoming_round(source, &data);
+            let status = self.validate(source, &data);
+            metrics::record(status);
             let verdict = NetworkMessage::GossipVerdict(GossipVerdict {
                 message_id,
                 source,
-                acceptance,
+                acceptance: status.acceptance(),
             });
             if self.network_send.send_async(verdict).await.is_err() {
                 break;
@@ -102,47 +125,42 @@ impl DrandGossip {
         Ok(())
     }
 
-    fn handle_incoming_round(&mut self, source: PeerId, data: &[u8]) -> MessageAcceptance {
-        let verdict = |reason: Reason| {
-            metrics::record(reason);
-            reason.into()
-        };
-
+    fn validate(&mut self, source: PeerId, data: &[u8]) -> ValidationStatus {
         let beacon = self.schedule.unchained_beacon().expect("checked in `new`");
 
         let mut reader = BytesReader::from_bytes(data);
         let Ok(response) = PublicRandResponse::from_reader(&mut reader, data) else {
             debug!(%source, "drand entry could not be decoded");
-            return verdict(Reason::Malformed);
+            return ValidationStatus::Malformed;
         };
 
         let entry = BeaconEntry::new(response.round, response.signature);
         let round = entry.round();
 
         if !beacon.is_epoch_round(round) {
-            return verdict(Reason::OffEpoch);
+            return ValidationStatus::OffEpoch;
         }
         if beacon.has_round(round) {
-            return verdict(Reason::Duplicate);
+            return ValidationStatus::Duplicate;
         }
         if round <= self.latest {
-            return verdict(Reason::Stale);
+            return ValidationStatus::Stale;
         }
 
-        let reason =
+        let status =
             match beacon.verify_entries(std::slice::from_ref(&entry), &BeaconEntry::default()) {
                 Ok(true) => {
                     self.latest = round;
-                    Reason::Verified
+                    ValidationStatus::Verified
                 }
-                Ok(false) => Reason::InvalidSignature,
+                Ok(false) => ValidationStatus::InvalidSignature,
                 Err(e) => {
                     debug!(round, %source, "drand entry could not be verified: {e:#}");
-                    Reason::Malformed
+                    ValidationStatus::Malformed
                 }
             };
-        debug!(round, %source, ?reason, "checked drand entry from gossipsub");
-        verdict(reason)
+        debug!(round, %source, ?status, "checked drand entry from gossipsub");
+        status
     }
 }
 
@@ -177,7 +195,10 @@ mod tests {
         test_utils::{EPOCH_ROUND, fake_drand_schedule, is_cached},
         *,
     };
-    use crate::beacon::tests::fake_drand_signer::FakeDrandSigner;
+    use crate::beacon::{
+        BeaconPoint,
+        tests::{drand::new_beacon_mainnet, fake_drand_signer::FakeDrandSigner},
+    };
     use quickcheck_macros::quickcheck;
 
     fn gossip(schedule: &Arc<BeaconSchedule>) -> DrandGossip {
@@ -187,84 +208,104 @@ mod tests {
     }
 
     #[test]
-    fn valid_round_is_accepted() {
+    fn valid_round_is_verified() {
         let (drand, schedule) = fake_drand_schedule();
 
-        let verdict =
-            gossip(&schedule).handle_incoming_round(PeerId::random(), &drand.encode(EPOCH_ROUND));
+        let status = gossip(&schedule).validate(PeerId::random(), &drand.encode(EPOCH_ROUND));
 
-        assert_eq!(verdict, MessageAcceptance::Accept);
+        assert_eq!(status, ValidationStatus::Verified);
+        assert!(is_cached(&schedule, EPOCH_ROUND));
+    }
+
+    /// The shape of the mainnet schedule: a chained beacon, then `quicknet`. Gossip validates
+    /// against `quicknet`.
+    #[test]
+    fn chained_then_unchained_schedule_uses_the_unchained_beacon() {
+        let drand = FakeDrandSigner::new();
+        let schedule = Arc::new(BeaconSchedule(vec![
+            BeaconPoint::new(0, new_beacon_mainnet()),
+            BeaconPoint::new(100, drand.beacon()),
+        ]));
+
+        let status = gossip(&schedule).validate(PeerId::random(), &drand.encode(EPOCH_ROUND));
+
+        assert_eq!(status, ValidationStatus::Verified);
         assert!(is_cached(&schedule, EPOCH_ROUND));
     }
 
     #[test]
-    fn off_epoch_round_is_ignored() {
+    fn chained_only_schedule_has_no_gossip() {
+        let schedule = Arc::new(BeaconSchedule(vec![BeaconPoint::new(
+            0,
+            new_beacon_mainnet(),
+        )]));
+        let (_, rounds) = flume::unbounded();
+        let (network_send, _) = flume::unbounded();
+
+        assert!(DrandGossip::new(schedule, rounds, network_send).is_none());
+    }
+
+    #[test]
+    fn off_epoch_round_is_not_verified() {
         let (drand, schedule) = fake_drand_schedule();
 
-        let verdict = gossip(&schedule)
-            .handle_incoming_round(PeerId::random(), &drand.encode(EPOCH_ROUND + 1));
+        let status = gossip(&schedule).validate(PeerId::random(), &drand.encode(EPOCH_ROUND + 1));
 
-        assert_eq!(verdict, MessageAcceptance::Ignore);
+        assert_eq!(status, ValidationStatus::OffEpoch);
         assert!(!is_cached(&schedule, EPOCH_ROUND + 1));
     }
 
-    /// Entries rejected or ignored without being cached.
+    /// Entries that fail validation are not cached.
     #[rstest::rstest]
-    #[case::undecodable(|_: &FakeDrandSigner| vec![0xff, 0xff, 0xff], MessageAcceptance::Reject)]
-    #[case::round_zero(|d: &FakeDrandSigner| FakeDrandSigner::encode_raw(0, d.entry(1).signature()), MessageAcceptance::Ignore)]
-    #[case::empty_signature(|_: &FakeDrandSigner| FakeDrandSigner::encode_raw(EPOCH_ROUND, &[]), MessageAcceptance::Reject)]
-    #[case::wrong_length_signature(|_: &FakeDrandSigner| FakeDrandSigner::encode_raw(EPOCH_ROUND, &[1, 2, 3]), MessageAcceptance::Reject)]
+    #[case::undecodable(|_: &FakeDrandSigner| vec![0xff, 0xff, 0xff], ValidationStatus::Malformed)]
+    #[case::round_zero(|d: &FakeDrandSigner| FakeDrandSigner::encode_raw(0, d.entry(1).signature()), ValidationStatus::OffEpoch)]
+    #[case::empty_signature(|_: &FakeDrandSigner| FakeDrandSigner::encode_raw(EPOCH_ROUND, &[]), ValidationStatus::Malformed)]
+    #[case::wrong_length_signature(|_: &FakeDrandSigner| FakeDrandSigner::encode_raw(EPOCH_ROUND, &[1, 2, 3]), ValidationStatus::Malformed)]
     // An epoch round with the next round's signature.
     #[case::forged_signature(
         |d: &FakeDrandSigner| FakeDrandSigner::encode_raw(EPOCH_ROUND, d.entry(EPOCH_ROUND + 1).signature()),
-        MessageAcceptance::Reject
+        ValidationStatus::InvalidSignature
     )]
-    fn invalid_entry_is_not_accepted(
+    fn invalid_entry_is_not_verified(
         #[case] payload: fn(&FakeDrandSigner) -> Vec<u8>,
-        #[case] expected: MessageAcceptance,
+        #[case] expected: ValidationStatus,
     ) {
         let (drand, schedule) = fake_drand_schedule();
 
-        let verdict = gossip(&schedule).handle_incoming_round(PeerId::random(), &payload(&drand));
+        let status = gossip(&schedule).validate(PeerId::random(), &payload(&drand));
 
-        assert_eq!(verdict, expected);
+        assert_eq!(status, expected);
         assert!(!is_cached(&schedule, EPOCH_ROUND), "nothing cached");
     }
 
-    /// Peer bytes never panic the handler, and only a valid signature is accepted.
+    /// Peer bytes never panic the handler, and only a valid signature is verified.
     #[quickcheck]
-    fn arbitrary_payload_is_never_accepted(raw: Vec<u8>, round: u64, signature: Vec<u8>) {
+    fn arbitrary_payload_is_never_verified(raw: Vec<u8>, round: u64, signature: Vec<u8>) {
         let (_, schedule) = fake_drand_schedule();
         let mut l = gossip(&schedule);
         for payload in [raw, FakeDrandSigner::encode_raw(round, &signature)] {
-            let verdict = l.handle_incoming_round(PeerId::random(), &payload);
-            assert!(!matches!(verdict, MessageAcceptance::Accept), "{payload:?}");
+            let status = l.validate(PeerId::random(), &payload);
+            assert_ne!(status, ValidationStatus::Verified, "{payload:?}");
         }
         assert!(!is_cached(&schedule, round));
     }
 
     /// Another relay, or an HTTP fetch, may already have cached the round.
     #[tokio::test]
-    async fn cached_round_is_ignored() {
+    async fn cached_round_is_a_duplicate() {
         let (drand, schedule) = fake_drand_schedule();
         let source = PeerId::random();
         let payload = drand.encode(EPOCH_ROUND);
         let forged =
             FakeDrandSigner::encode_raw(EPOCH_ROUND, drand.entry(EPOCH_ROUND + 1).signature());
 
-        let verdict = gossip(&schedule).handle_incoming_round(source, &payload);
-        assert_eq!(verdict, MessageAcceptance::Accept);
+        let status = gossip(&schedule).validate(source, &payload);
+        assert_eq!(status, ValidationStatus::Verified);
 
         // A fresh instance, so only the shared cache can know the round.
         let mut l = gossip(&schedule);
-        assert_eq!(
-            l.handle_incoming_round(source, &payload),
-            MessageAcceptance::Ignore
-        );
-        assert_eq!(
-            l.handle_incoming_round(source, &forged),
-            MessageAcceptance::Ignore
-        );
+        assert_eq!(l.validate(source, &payload), ValidationStatus::Duplicate);
+        assert_eq!(l.validate(source, &forged), ValidationStatus::Duplicate);
         let beacon = schedule.unchained_beacon().expect("unchained beacon");
         assert_eq!(
             beacon.entry(EPOCH_ROUND).await.unwrap(),
@@ -273,21 +314,22 @@ mod tests {
         );
     }
 
+    /// An older epoch round no other source cached is stale.
     #[test]
-    fn older_round_is_ignored() {
+    fn older_round_is_stale() {
         let (drand, schedule) = fake_drand_schedule();
         let source = PeerId::random();
         let mut l = gossip(&schedule);
 
-        let verdict = l.handle_incoming_round(source, &drand.encode(EPOCH_ROUND));
-        assert_eq!(verdict, MessageAcceptance::Accept);
+        let status = l.validate(source, &drand.encode(EPOCH_ROUND));
+        assert_eq!(status, ValidationStatus::Verified);
 
-        let verdict = l.handle_incoming_round(source, &drand.encode(EPOCH_ROUND - 10));
-        assert_eq!(verdict, MessageAcceptance::Ignore);
+        let status = l.validate(source, &drand.encode(EPOCH_ROUND - 10));
+        assert_eq!(status, ValidationStatus::Stale);
         assert!(!is_cached(&schedule, EPOCH_ROUND - 10));
     }
 
-    /// Only accepted rounds move the progression mark.
+    /// Only verified rounds move the progression mark.
     #[test]
     fn rejected_round_does_not_advance_progression() {
         let (drand, schedule) = fake_drand_schedule();
@@ -296,10 +338,10 @@ mod tests {
         let forged =
             FakeDrandSigner::encode_raw(EPOCH_ROUND + 10, drand.entry(EPOCH_ROUND).signature());
 
-        let verdict = l.handle_incoming_round(source, &forged);
-        assert_eq!(verdict, MessageAcceptance::Reject);
+        let status = l.validate(source, &forged);
+        assert_eq!(status, ValidationStatus::InvalidSignature);
 
-        let verdict = l.handle_incoming_round(source, &drand.encode(EPOCH_ROUND));
-        assert_eq!(verdict, MessageAcceptance::Accept);
+        let status = l.validate(source, &drand.encode(EPOCH_ROUND));
+        assert_eq!(status, ValidationStatus::Verified);
     }
 }

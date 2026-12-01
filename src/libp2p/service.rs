@@ -743,12 +743,12 @@ pub(in crate::libp2p) async fn handle_gossip_event(
     let message = message.data;
 
     if topic.starts_with(PUBSUB_DRAND_STR) {
-        let round = DrandGossipMessage {
+        let message = DrandGossipMessage {
             message_id,
             source,
             data: message,
         };
-        return match drand_gossip_sender_out.try_send(round) {
+        return match drand_gossip_sender_out.try_send(message) {
             Ok(()) => None,
             Err(dropped) => {
                 debug!(%source, "drand round dropped, the queue is full");

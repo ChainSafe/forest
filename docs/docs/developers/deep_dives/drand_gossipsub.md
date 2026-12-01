@@ -16,10 +16,10 @@ flowchart TB
     subgraph mesh["Drand GossipSub Mesh<br><i>Every peer subscribed to the quicknet topic</i>"]
         direction TB
         relays["Drand Relays<br><i>The only publishers of new rounds</i>"]
-        subgraph nodes["Subscribers<br><i>Verify every round they receive</i>"]
+        subgraph nodes["Subscribers<br><i>Forward only the rounds they verify</i>"]
             direction LR
             lotus["Lotus Peers<br><i>Keep the verified rounds</i>"]
-            forest["Forest<br><i>Caches the verified rounds a block can carry</i>"]
+            forest["Forest<br><i>Verifies and caches only the rounds a block can carry</i>"]
             others["Other Peers<br><i>Any other subscriber</i>"]
             lotus <-- "Forward verified rounds" --> forest
             forest <-- "Forward verified rounds" --> others
@@ -32,7 +32,7 @@ flowchart TB
 
 ## Zoom-in on Forest
 
-Two parts of Forest take part. The libp2p service talks to the mesh and reports every verdict. The beacon's `DrandGossip` service verifies and caches the valid rounds the service hands it, and sends the verdicts back; the beacon also talks to the HTTP API. Block validation reads the same cache.
+Two parts of Forest take part. The libp2p service talks to the mesh and reports every verdict. The beacon's `DrandGossip` service verifies and caches the rounds a block can carry, ignores the others, and sends the verdicts back; the beacon also talks to the HTTP API. Block validation reads the same cache.
 
 The service touches `DrandGossip` at two points: a bounded channel in, fed by the gossip handler, and the service's own message channel out, carrying the verdict. Everything `drand`-specific lives in `beacon::gossipsub`.
 
@@ -58,7 +58,7 @@ flowchart LR
 
 ## When the verdict is decided
 
-The `gossipsub` behaviour holds every message until a verdict is reported. A `drand` round is queued for `DrandGossip`, which runs the cheap checks and one BLS verification on its own task and sends the verdict back. When the queue is full the round is ignored.
+The `gossipsub` behaviour holds every message until a verdict is reported. A `drand` round is queued for `DrandGossip`, which runs the cheap checks and, when they pass, one BLS verification on its own task and sends the verdict back. When the queue is full the round is ignored.
 
 ```mermaid
 flowchart TB
