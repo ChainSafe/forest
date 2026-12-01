@@ -3,7 +3,6 @@
 
 use std::sync::LazyLock;
 
-use libp2p::gossipsub::MessageAcceptance;
 use prometheus_client::{
     encoding::EncodeLabelSet,
     metrics::{counter::Counter, family::Family},
@@ -21,31 +20,24 @@ pub(super) enum Reason {
 }
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
-struct VerdictLabels {
-    verdict: &'static str,
+struct ReasonLabel {
     reason: &'static str,
 }
 
 // Exported as `drand_gossip_entries_total`.
-static DRAND_GOSSIP_ENTRIES: LazyLock<Family<VerdictLabels, Counter>> = LazyLock::new(|| {
+static DRAND_GOSSIP_ENTRIES: LazyLock<Family<ReasonLabel, Counter>> = LazyLock::new(|| {
     let metric = Family::default();
     crate::metrics::default_registry().register(
         "drand_gossip_entries",
-        "drand beacon entries received over gossipsub, by validation verdict and reason",
+        "drand beacon entries received over gossipsub, by the reason for their validation verdict",
         metric.clone(),
     );
     metric
 });
 
-pub(super) fn record(acceptance: &MessageAcceptance, reason: Reason) {
-    let verdict = match acceptance {
-        MessageAcceptance::Accept => "accept",
-        MessageAcceptance::Reject => "reject",
-        MessageAcceptance::Ignore => "ignore",
-    };
+pub(super) fn record(reason: Reason) {
     DRAND_GOSSIP_ENTRIES
-        .get_or_create(&VerdictLabels {
-            verdict,
+        .get_or_create(&ReasonLabel {
             reason: reason.into(),
         })
         .inc();

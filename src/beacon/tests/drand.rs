@@ -187,6 +187,21 @@ fn max_beacon_round_for_epoch_mainnet(
     assert_eq!(round(NetworkVersion::V16), unchained);
 }
 
+#[test]
+fn quicknet_has_one_epoch_round_in_ten() {
+    let beacon = new_beacon_quicknet();
+    let epoch_rounds = (30_663_000..30_663_100)
+        .filter(|round| beacon.is_epoch_round(*round))
+        .collect_vec();
+    assert_eq!(epoch_rounds.len(), 10);
+    assert!(
+        epoch_rounds
+            .iter()
+            .tuple_windows()
+            .all(|(a, b)| b - a == 10)
+    );
+}
+
 #[rstest]
 // Quicknet genesis postdates these epochs, so the first round stands in.
 #[case(0, 1)]

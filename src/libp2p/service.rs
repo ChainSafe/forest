@@ -1087,7 +1087,7 @@ async fn handle_forest_behaviour_event(
     }
 }
 
-async fn emit_event<T>(sender: &Sender<T>, event: T) {
+async fn emit_event(sender: &Sender<NetworkEvent>, event: NetworkEvent) {
     if sender.send_async(event).await.is_err() {
         error!("Failed to emit event: Network channel receiver has been dropped");
     }

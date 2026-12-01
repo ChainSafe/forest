@@ -362,16 +362,6 @@ fn create_chain_follower(
     ))
 }
 
-fn create_drand_gossip(p2p_service: &Libp2pService, ctx: &AppContext) -> Option<DrandGossip> {
-    let schedule = ctx.state_manager.beacon_schedule();
-    schedule.unchained_beacon()?;
-    Some(DrandGossip::new(
-        schedule.clone(),
-        p2p_service.drand_gossip_receiver(),
-        p2p_service.network_sender(),
-    ))
-}
-
 fn start_chain_follower_service(
     services: &mut JoinSet<anyhow::Result<()>>,
     opts: &CliOpts,
@@ -385,11 +375,16 @@ fn start_chain_follower_service(
     maybe_prefill_rpc_caches(services, opts, config, chain_follower);
 }
 
-fn start_drand_gossip_service(
+fn maybe_start_drand_gossip_service(
     services: &mut JoinSet<anyhow::Result<()>>,
-    drand_gossip: Option<DrandGossip>,
+    p2p_service: &Libp2pService,
+    ctx: &AppContext,
 ) {
-    if let Some(drand_gossip) = drand_gossip {
+    if let Some(drand_gossip) = DrandGossip::new(
+        ctx.state_manager.beacon_schedule().clone(),
+        p2p_service.drand_gossip_receiver(),
+        p2p_service.network_sender(),
+    ) {
         services.spawn(drand_gossip.run());
     }
 }
@@ -835,7 +830,6 @@ pub(super) async fn start_services(
     let p2p_service = create_p2p_service(&mut services, &mut config, &ctx).await?;
     let mpool = create_mpool(&mut services, &p2p_service, &ctx)?;
     let chain_follower = create_chain_follower(opts, &p2p_service, mpool.shallow_clone(), &ctx)?;
-    let drand_gossip = create_drand_gossip(&p2p_service, &ctx);
 
     maybe_start_rpc_service(
         &mut services,
@@ -865,9 +859,9 @@ pub(super) async fn start_services(
     if !opts.stateless {
         ensure_proof_params_downloaded().await?;
     }
+    maybe_start_drand_gossip_service(&mut services, &p2p_service, &ctx);
     services.spawn(p2p_service.run());
     start_chain_follower_service(&mut services, opts, &config, chain_follower);
-    start_drand_gossip_service(&mut services, drand_gossip);
     // blocking until any of the services returns an error,
     propagate_error(&mut services)
         .await

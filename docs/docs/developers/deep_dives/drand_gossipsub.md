@@ -3,7 +3,7 @@ title: Drand over Gossipsub
 sidebar_position: 2
 ---
 
-Forest listens to the `drand` relays over `gossipsub`, verifies every round it receives and caches the ones a block can carry, so block validation stops fetching them over HTTP. HTTP remains the fallback for a cache miss.
+Forest listens to the `drand` relays over `gossipsub`, verifies every round it receives and caches the ones a block can carry. Block production then reads its rounds from the cache instead of fetching them over HTTP, and block validation skips the signature check for a cached round. HTTP remains the fallback for a cache miss.
 
 Five views, from the outside in: who Forest talks to, what runs inside it, how the network service is put together, when a verdict is decided, and what happens to one gossiped round.
 

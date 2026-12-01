@@ -300,10 +300,6 @@ impl DrandBeacon {
         self.verified_beacons.get(&entry.round()).as_deref() == Some(entry)
     }
 
-    pub fn chain_hash(&self) -> &str {
-        &self.hash
-    }
-
     pub(crate) fn has_round(&self, round: u64) -> bool {
         self.verified_beacons.get(&round).is_some()
     }
@@ -313,19 +309,21 @@ impl DrandBeacon {
         if !self.network.is_unchained() {
             return true;
         }
-        let Some(since_genesis) = self
-            .beacon_round_timestamp(round)
-            .and_then(|round_ts| round_ts.checked_sub(self.fil_gen_time))
-        else {
+        let Some(round_ts) = self.beacon_round_timestamp(round) else {
             return false;
+        };
+        let Some(since_genesis) = round_ts.checked_sub(self.fil_gen_time) else {
+            // Epoch 1 draws from the last round before the Filecoin genesis.
+            return round_ts.saturating_add(self.interval) > self.fil_gen_time;
         };
         let until_epoch_ts =
             (self.fil_round_time - since_genesis % self.fil_round_time) % self.fil_round_time;
         until_epoch_ts < self.interval
     }
 
-    /// Verify-and-cache a freshly fetched entry: `verify_entries` inserts verified rounds
-    /// into `verified_beacons`. Only unchained rounds verify standalone, so chained ones are skipped.
+    /// Verify-and-cache a freshly fetched entry: `verify_entries` inserts the verified epoch
+    /// rounds into `verified_beacons`. Only unchained rounds verify
+    /// standalone, so chained ones are skipped.
     fn cache_fetched_entry(&self, entry: &BeaconEntry) {
         if !self.network.is_unchained() {
             return;
@@ -347,6 +345,9 @@ impl Beacon for DrandBeacon {
         self.network
     }
 
+    /// Verifies the signature of every entry. Returns `Ok(true)` when all are correct, it
+    /// also caches the round and signature of each entry whose round can be part of a block, see
+    /// [`Self::is_epoch_round`].
     fn verify_entries<'a>(
         &self,
         entries: &'a [BeaconEntry],

@@ -5,7 +5,7 @@
 //!
 //! [`DrandGossip`] listens for the [`DrandGossipRound`] messages arriving on its channel, a
 //! `flume::Receiver<DrandGossipRound>`. Each message is passed to
-//! [`DrandGossip::handle_incomming_round`], which decodes the round and then:
+//! [`DrandGossip::handle_incoming_round`], which decodes the round and then:
 //!
 //! 1. checks whether the beacon already contains the round, in which case it is ignored;
 //! 2. checks continuity: the round must be newer than the latest accepted one, or it is ignored;
@@ -32,6 +32,7 @@ use metrics::Reason;
 /// `gossipsub` topic prefix of a `drand` network, followed by its chain hash.
 pub(crate) const PUBSUB_DRAND_STR: &str = "/drand/pubsub/v0.0.0";
 
+/// A message from the `drand` topic.
 pub struct DrandGossipRound {
     pub(crate) message_id: MessageId,
     pub(crate) source: PeerId,
@@ -53,15 +54,17 @@ impl DrandGossip {
         schedule: Arc<BeaconSchedule>,
         rounds: flume::Receiver<DrandGossipRound>,
         network_send: flume::Sender<NetworkMessage>,
-    ) -> Self {
-        Self {
+    ) -> Option<Self> {
+        schedule.unchained_beacon()?;
+        Some(Self {
             schedule,
             latest: 0,
             rounds,
             network_send,
-        }
+        })
     }
 
+    /// Sends one verdict per round received, until either channel closes.
     pub async fn run(mut self) -> anyhow::Result<()> {
         while let Ok(DrandGossipRound {
             message_id,
@@ -69,7 +72,7 @@ impl DrandGossip {
             data,
         }) = self.rounds.recv_async().await
         {
-            let acceptance = self.handle_incomming_round(source, &data);
+            let acceptance = self.handle_incoming_round(source, &data);
             let verdict = NetworkMessage::GossipVerdict(Verdict {
                 message_id,
                 source,
@@ -82,16 +85,13 @@ impl DrandGossip {
         Ok(())
     }
 
-    fn handle_incomming_round(&mut self, source: PeerId, data: &[u8]) -> MessageAcceptance {
+    fn handle_incoming_round(&mut self, source: PeerId, data: &[u8]) -> MessageAcceptance {
         let verdict = |acceptance, reason| {
-            metrics::record(&acceptance, reason);
+            metrics::record(reason);
             acceptance
         };
 
-        let beacon = self
-            .schedule
-            .unchained_beacon()
-            .expect("drand gossip requires an unchained beacon");
+        let beacon = self.schedule.unchained_beacon().expect("checked in `new`");
 
         let mut reader = BytesReader::from_bytes(data);
         let Ok(response) = PublicRandResponse::from_reader(&mut reader, data) else {
@@ -116,7 +116,10 @@ impl DrandGossip {
                     (MessageAcceptance::Accept, Reason::Verified)
                 }
                 Ok(false) => (MessageAcceptance::Reject, Reason::InvalidSignature),
-                Err(_) => (MessageAcceptance::Reject, Reason::Malformed),
+                Err(e) => {
+                    debug!(round, %source, "drand entry could not be verified: {e:#}");
+                    (MessageAcceptance::Reject, Reason::Malformed)
+                }
             };
         debug!(round, %source, ?reason, "checked drand entry from gossipsub");
         verdict(acceptance, reason)
@@ -171,7 +174,7 @@ mod tests {
     fn gossip(schedule: &Arc<BeaconSchedule>) -> DrandGossip {
         let (_, rounds) = flume::unbounded();
         let (network_send, _) = flume::unbounded();
-        DrandGossip::new(schedule.clone(), rounds, network_send)
+        DrandGossip::new(schedule.clone(), rounds, network_send).expect("unchained beacon")
     }
 
     #[test]
@@ -179,7 +182,7 @@ mod tests {
         let (drand, schedule) = fake_drand_schedule();
 
         let verdict =
-            gossip(&schedule).handle_incomming_round(PeerId::random(), &drand.encode(EPOCH_ROUND));
+            gossip(&schedule).handle_incoming_round(PeerId::random(), &drand.encode(EPOCH_ROUND));
 
         assert_verdict(&verdict, MessageAcceptance::Accept);
         assert!(is_cached(&schedule, EPOCH_ROUND));
@@ -190,7 +193,7 @@ mod tests {
         let (drand, schedule) = fake_drand_schedule();
 
         let verdict = gossip(&schedule)
-            .handle_incomming_round(PeerId::random(), &drand.encode(EPOCH_ROUND + 1));
+            .handle_incoming_round(PeerId::random(), &drand.encode(EPOCH_ROUND + 1));
 
         assert_verdict(&verdict, MessageAcceptance::Accept);
         assert!(!is_cached(&schedule, EPOCH_ROUND + 1));
@@ -213,7 +216,7 @@ mod tests {
     ) {
         let (drand, schedule) = fake_drand_schedule();
 
-        let verdict = gossip(&schedule).handle_incomming_round(PeerId::random(), &payload(&drand));
+        let verdict = gossip(&schedule).handle_incoming_round(PeerId::random(), &payload(&drand));
 
         assert_verdict(&verdict, expected);
         assert!(!is_cached(&schedule, EPOCH_ROUND), "nothing cached");
@@ -225,7 +228,7 @@ mod tests {
         let (_, schedule) = fake_drand_schedule();
         let mut l = gossip(&schedule);
         for payload in [raw, FakeDrandSigner::encode_raw(round, &signature)] {
-            let verdict = l.handle_incomming_round(PeerId::random(), &payload);
+            let verdict = l.handle_incoming_round(PeerId::random(), &payload);
             assert!(!matches!(verdict, MessageAcceptance::Accept), "{payload:?}");
         }
         assert!(!is_cached(&schedule, round));
@@ -240,17 +243,17 @@ mod tests {
         let forged =
             FakeDrandSigner::encode_raw(EPOCH_ROUND, drand.entry(EPOCH_ROUND + 1).signature());
 
-        let verdict = gossip(&schedule).handle_incomming_round(source, &payload);
+        let verdict = gossip(&schedule).handle_incoming_round(source, &payload);
         assert_verdict(&verdict, MessageAcceptance::Accept);
 
         // A fresh instance, so only the shared cache can know the round.
         let mut l = gossip(&schedule);
         assert_verdict(
-            &l.handle_incomming_round(source, &payload),
+            &l.handle_incoming_round(source, &payload),
             MessageAcceptance::Ignore,
         );
         assert_verdict(
-            &l.handle_incomming_round(source, &forged),
+            &l.handle_incoming_round(source, &forged),
             MessageAcceptance::Ignore,
         );
         let beacon = schedule.unchained_beacon().expect("unchained beacon");
@@ -267,10 +270,10 @@ mod tests {
         let source = PeerId::random();
         let mut l = gossip(&schedule);
 
-        let verdict = l.handle_incomming_round(source, &drand.encode(EPOCH_ROUND));
+        let verdict = l.handle_incoming_round(source, &drand.encode(EPOCH_ROUND));
         assert_verdict(&verdict, MessageAcceptance::Accept);
 
-        let verdict = l.handle_incomming_round(source, &drand.encode(EPOCH_ROUND - 10));
+        let verdict = l.handle_incoming_round(source, &drand.encode(EPOCH_ROUND - 10));
         assert_verdict(&verdict, MessageAcceptance::Ignore);
         assert!(!is_cached(&schedule, EPOCH_ROUND - 10));
     }
@@ -284,10 +287,10 @@ mod tests {
         let forged =
             FakeDrandSigner::encode_raw(EPOCH_ROUND + 10, drand.entry(EPOCH_ROUND).signature());
 
-        let verdict = l.handle_incomming_round(source, &forged);
+        let verdict = l.handle_incoming_round(source, &forged);
         assert_verdict(&verdict, MessageAcceptance::Reject);
 
-        let verdict = l.handle_incomming_round(source, &drand.encode(EPOCH_ROUND));
+        let verdict = l.handle_incoming_round(source, &drand.encode(EPOCH_ROUND));
         assert_verdict(&verdict, MessageAcceptance::Accept);
     }
 }

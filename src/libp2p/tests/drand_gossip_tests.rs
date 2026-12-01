@@ -23,7 +23,11 @@ async fn drand_round_is_handed_to_drand_gossip() {
     let (drand, schedule) = fake_drand_schedule();
     let (rounds_tx, rounds_rx) = flume::bounded(1);
     let (network_tx, network_rx) = flume::unbounded();
-    tokio::spawn(DrandGossip::new(schedule, rounds_rx, network_tx).run());
+    tokio::spawn(
+        DrandGossip::new(schedule, rounds_rx, network_tx)
+            .unwrap()
+            .run(),
+    );
     let (tx, rx) = flume::unbounded();
 
     let verdict = handle_gossip_event(
