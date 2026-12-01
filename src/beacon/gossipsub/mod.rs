@@ -71,7 +71,7 @@ impl ValidationStatus {
     }
 }
 
-/// `gossipsub` topic of the schedule's unchained beacon, the only kind gossiped.
+/// Returns the `gossipsub` topic of the schedule's unchained beacon, or `None` if it has none.
 pub fn drand_topic(schedule: &BeaconSchedule) -> Option<TopicHash> {
     let beacon = schedule.unchained_beacon()?;
     Some(TopicHash::from_raw(format!(

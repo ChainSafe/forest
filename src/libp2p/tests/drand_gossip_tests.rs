@@ -15,7 +15,7 @@ use super::gossip_validation_test::gossip_message_event;
 use crate::{
     beacon::{
         gossipsub::{
-            DrandGossip, DrandGossipMessage, PUBSUB_DRAND_STR,
+            DrandGossip, PUBSUB_DRAND_STR,
             test_utils::{EPOCH_ROUND, fake_drand_schedule},
         },
         tests::fake_drand_signer::FakeDrandSigner,
@@ -55,10 +55,10 @@ fn drand_topic() -> TopicHash {
     TopicHash::from_raw(format!("{PUBSUB_DRAND_STR}/chain-hash"))
 }
 
-fn drand_queue(capacity: usize) -> DrandGossipQueue {
+fn drand_queue(topic: &TopicHash, capacity: usize) -> DrandGossipQueue {
     let (sender, receiver) = flume::bounded(capacity);
     DrandGossipQueue {
-        topic: drand_topic().into_string(),
+        topic: topic.to_string(),
         sender,
         receiver,
     }
@@ -67,7 +67,7 @@ fn drand_queue(capacity: usize) -> DrandGossipQueue {
 #[tokio::test]
 async fn drand_round_is_handed_to_drand_gossip() {
     let (drand, schedule) = fake_drand_schedule();
-    let queue = drand_queue(1);
+    let queue = drand_queue(&drand_topic(), 1);
     let (network_tx, network_rx) = flume::unbounded();
     tokio::spawn(
         DrandGossip::new(schedule, queue.receiver.clone(), network_tx)
@@ -101,20 +101,21 @@ async fn drand_round_is_handed_to_drand_gossip() {
 #[tokio::test]
 async fn only_verified_rounds_are_forwarded() {
     let (drand, schedule) = fake_drand_schedule();
-    let (rounds_tx, rounds_rx) = flume::bounded(16);
-    let (network_tx, network_rx) = flume::unbounded();
-    tokio::spawn(
-        DrandGossip::new(schedule.clone(), rounds_rx, network_tx)
-            .unwrap()
-            .run(),
-    );
-
     let topic = IdentTopic::new(format!("{PUBSUB_DRAND_STR}/{}", drand.chain_info_hash()));
     let hash = topic.hash();
     assert_eq!(
         crate::beacon::gossipsub::drand_topic(&schedule),
         Some(hash.clone())
     );
+
+    let queue = drand_queue(&hash, 16);
+    let (network_tx, network_rx) = flume::unbounded();
+    tokio::spawn(
+        DrandGossip::new(schedule.clone(), queue.receiver.clone(), network_tx)
+            .unwrap()
+            .run(),
+    );
+    let (tx, _rx) = flume::unbounded();
 
     let mut node = forest_node(&topic);
     let mut relay = plain_peer(&topic);
@@ -158,11 +159,9 @@ async fn only_verified_rounds_are_forwarded() {
             tokio::select! {
                 _ = relay.select_next_some() => {}
                 ev = node.select_next_some() => {
-                    if let SwarmEvent::Behaviour(gossipsub::Event::Message {
-                        propagation_source: source, message_id, message,
-                    }) = ev {
-                        let round = DrandGossipMessage { message_id, source, data: message.data };
-                        rounds_tx.try_send(round).unwrap();
+                    if let SwarmEvent::Behaviour(event) = ev {
+                        let verdict = handle_gossip_event(event, &tx, "", "", Some(&queue)).await;
+                        assert!(verdict.is_none(), "every round is queued for drand");
                     }
                 }
                 ev = observer.select_next_some() => {
@@ -199,7 +198,7 @@ async fn only_verified_rounds_are_forwarded() {
 /// A full queue drops the round instead of blocking the service.
 #[tokio::test]
 async fn full_queue_ignores_the_round() {
-    let queue = drand_queue(1);
+    let queue = drand_queue(&drand_topic(), 1);
     let (tx, _rx) = flume::unbounded();
     let send = || {
         handle_gossip_event(

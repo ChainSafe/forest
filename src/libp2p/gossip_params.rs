@@ -94,7 +94,7 @@ fn build_drand_topic_config() -> TopicScoreParams {
         first_message_deliveries_decay: score_parameter_decay(Duration::from_hours(1)),
         first_message_deliveries_cap: 25.0,
 
-        // Disabled, as in Lotus: it pruned peers without their own beacon source.
+        // Disabled, as in Lotus: `drand` traffic is too low to judge mesh deliveries.
         mesh_message_deliveries_weight: 0.0,
         mesh_message_deliveries_decay: 0.0,
         mesh_message_deliveries_cap: 0.0,
