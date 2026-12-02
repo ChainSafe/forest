@@ -16,7 +16,7 @@ use anyhow::Context as _;
 use flume::Sender;
 use futures::{select, stream::StreamExt as _};
 pub use libp2p::gossipsub::{IdentTopic, Topic};
-use libp2p::gossipsub::{MessageAcceptance, MessageId, TopicHash};
+use libp2p::gossipsub::{MessageAcceptance, MessageId};
 use libp2p::{
     PeerId, Swarm, SwarmBuilder,
     autonat::NatStatus,
@@ -40,7 +40,10 @@ use super::{
     connection_manager::{ConnectionManager, PeerValue},
     discovery::{DerivedDiscoveryBehaviourEvent, PeerInfo, resolve_relays},
 };
-use crate::beacon::gossipsub::DrandGossipMessage;
+use crate::beacon::{
+    BeaconSchedule,
+    gossipsub::{DrandGossipMessage, drand_topic},
+};
 use crate::libp2p::{
     PeerManager, PeerOperation,
     chain_exchange::ChainExchangeBehaviour,
@@ -210,7 +213,6 @@ pub struct Libp2pService {
 }
 
 impl Libp2pService {
-    #[allow(clippy::too_many_arguments)]
     pub async fn new(
         config: Libp2pConfig,
         cs: ChainStore,
@@ -218,10 +220,14 @@ impl Libp2pService {
         net_keypair: Keypair,
         network_name: GenesisNetworkName,
         genesis_cid: Cid,
-        drand_topic: Option<TopicHash>,
-        drand_relays: &[Multiaddr],
+        beacon_schedule: &BeaconSchedule,
     ) -> anyhow::Result<Self> {
-        let drand_topic = drand_topic.map(|topic| IdentTopic::new(topic.into_string()));
+        let drand_topic =
+            drand_topic(beacon_schedule).map(|topic| IdentTopic::new(topic.into_string()));
+        let drand_relays = beacon_schedule
+            .unchained_beacon()
+            .map(|beacon| beacon.relays())
+            .unwrap_or_default();
         let behaviour = ForestBehaviour::new(
             &net_keypair,
             &config,
