@@ -66,7 +66,9 @@ impl ValidationStatus {
         match self {
             Self::Verified => MessageAcceptance::Accept,
             Self::InvalidSignature => MessageAcceptance::Reject,
-            Self::Malformed | Self::OffEpoch | Self::Stale | Self::Duplicate => MessageAcceptance::Ignore,
+            Self::Malformed | Self::OffEpoch | Self::Stale | Self::Duplicate => {
+                MessageAcceptance::Ignore
+            }
         }
     }
 }
