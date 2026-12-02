@@ -120,13 +120,37 @@ description = "Verify the committed prost bindings are in sync with their .proto
 tools.protoc = "36.2"
 tools."cargo:protoc-gen-prost" = "0.5.0"
 run = '''
+tmpdir=$(mktemp -d)
+trap 'rm -rf "$tmpdir"' EXIT
+
 for proto in proto/*.proto; do
   name=$(sed -n 's/^package \(.*\);/\1/p' "$proto").rs
   f=$(find src -name "$name")
   [ -f "$f" ] || { echo "expected exactly one src/**/$name, found: ${f:-none}"; exit 1; }
-  protoc -Iproto --prost_out="$(dirname "$f")" --prost_opt=flat_output_dir,disable_comments=.,bytes=. "$proto"
-  { head -n 2 src/lib.rs; echo; cat "$f"; } > "$f.new" && mv "$f.new" "$f"
-  git diff --exit-code -- "$f" || { echo "$f was stale and is now regenerated, commit it"; exit 1; }
+
+  protoc -Iproto --prost_out="$tmpdir" --prost_opt=flat_output_dir,disable_comments=.,bytes=. "$proto"
+  { head -n 2 src/lib.rs; echo; cat "$tmpdir/$name"; } > "$tmpdir/$name.expected"
+
+  if ! cmp -s "$tmpdir/$name.expected" "$f"; then
+    echo "$f is stale; run 'mise run gen:proto' to regenerate it"
+    exit 1
+  fi
+done
+'''
+
+[tasks."gen:proto"]
+description = "Regenerate protobuf Rust bindings"
+run = '''
+tmpdir=$(mktemp -d)
+trap 'rm -rf "$tmpdir"' EXIT
+
+for proto in proto/*.proto; do
+  name=$(sed -n 's/^package \(.*\);/\1/p' "$proto").rs
+  f=$(find src -name "$name")
+  [ -f "$f" ] || { echo "expected exactly one src/**/$name, found: ${f:-none}"; exit 1; }
+
+  protoc -Iproto --prost_out="$tmpdir" --prost_opt=flat_output_dir,disable_comments=.,bytes=. "$proto"
+  { head -n 2 src/lib.rs; echo; cat "$tmpdir/$name"; } > "$f"
 done
 '''
 
