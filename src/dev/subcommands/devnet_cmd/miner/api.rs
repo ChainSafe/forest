@@ -35,39 +35,47 @@ impl TestMiner {
     }
 }
 
-/// The full node of one `lotus-miner` command.
+/// The full node of one `lotus-miner` command and the permissions the command has on it.
 #[derive(Debug)]
 pub(super) enum Node {
-    /// Called without a token, so with read permission only.
-    Forest,
-    /// Called with its admin token.
-    ForestAdmin,
-    /// Called without a token, so with read permission only
-    Lotus,
+    Forest(Permissions),
+    Lotus(Permissions),
+}
+
+/// What a `lotus-miner` command may call on its full node.
+#[derive(Debug)]
+pub(super) enum Permissions {
+    /// The read methods only: the command gets no token.
+    Read,
+    /// Every method: the command gets the node's admin token.
+    Admin,
 }
 
 /// Runs `lotus-miner <args>` in the miner's container with `node` as the command's full node and
 /// returns its trimmed stdout.
 ///
 /// # Errors
-/// A harness variable is not set, or the command exits non-zero; the error then carries its
-/// stderr.
+/// `node` is [`Node::Lotus`] with [`Permissions::Admin`], a harness variable is not set, or the
+/// command exits non-zero; the error then carries its stderr.
 pub(super) fn lotus_miner_exec(node: Node, args: &[&str]) -> anyhow::Result<String> {
     let api_info = match node {
-        Node::Forest => {
+        Node::Forest(Permissions::Read) => {
             let port = harness_env("FOREST_RPC_PORT")?;
             format!("/dns/forest/tcp/{port}/http")
         }
-        Node::ForestAdmin => {
+        Node::Forest(Permissions::Admin) => {
             let port = harness_env("FOREST_RPC_PORT")?;
             let data_dir = harness_env("FOREST_DATA_DIR")?;
             // The shell in the container reads the token, so it stays out of the `docker`
             // arguments that a failure prints.
             format!("$(cat '{data_dir}/token.jwt'):/dns/forest/tcp/{port}/http")
         }
-        Node::Lotus => {
+        Node::Lotus(Permissions::Read) => {
             let port = harness_env("LOTUS_RPC_PORT")?;
             format!("/dns/lotus/tcp/{port}/http")
+        }
+        Node::Lotus(Permissions::Admin) => {
+            bail!("`lotus-miner` with Lotus's admin token is not supported: no trial needs it")
         }
     };
     // A `docker exec` gets nothing the container's entrypoint shell exports, hence the export.

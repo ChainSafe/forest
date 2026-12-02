@@ -7,7 +7,7 @@
 //!
 //! The trials end every group, so each group compares the commands on the miner state it leaves.
 
-use super::api::{Node, lotus_miner_exec};
+use super::api::{Node, Permissions, lotus_miner_exec};
 use super::devnet::Devnet;
 use crate::dev::subcommands::tests_cmd::helpers::{block_on, trial};
 use anyhow::{bail, ensure};
@@ -87,8 +87,8 @@ async fn same_output(args: &[&str], part: fn(&str) -> String) -> anyhow::Result<
     let mut diff = String::new();
     for _ in 0..ATTEMPTS {
         let epoch = net.synced().await?.epoch();
-        let lotus = part(&lotus_miner_exec(Node::Lotus, args)?);
-        let forest = part(&lotus_miner_exec(Node::Forest, args)?);
+        let lotus = part(&lotus_miner_exec(Node::Lotus(Permissions::Read), args)?);
+        let forest = part(&lotus_miner_exec(Node::Forest(Permissions::Read), args)?);
         if forest == lotus {
             return Ok(());
         }
