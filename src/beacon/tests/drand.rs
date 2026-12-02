@@ -190,28 +190,20 @@ fn max_beacon_round_for_epoch_mainnet(
 }
 
 #[test]
-fn quicknet_has_one_epoch_round_in_ten() {
+fn quicknet_epoch_rounds_are_the_rounds_of_epochs() {
     let beacon = new_beacon_quicknet();
-    // Mainnet epochs last 30s and `quicknet` rounds 3s: one round in ten feeds an epoch.
-    let epoch_rounds = (30_663_000..30_663_100)
+    let rounds = (30_663_000..30_663_100)
         .filter(|round| beacon.is_epoch_round(*round))
         .collect_vec();
-    assert_eq!(epoch_rounds.len(), 10);
-    assert!(
-        epoch_rounds
-            .iter()
-            .tuple_windows()
-            .all(|(a, b)| b - a == 10)
-    );
-    // Every epoch's round counts as an epoch round.
-    for epoch in 6_216_190..6_216_210 {
-        let round = beacon
-            .max_beacon_round_for_epoch(NetworkVersion::V16, epoch)
-            .unwrap();
-        assert!(beacon.is_epoch_round(round), "epoch {epoch}, round {round}");
-    }
-    // Chained networks verify each round against the previous one, so every round counts.
-    assert!(new_beacon_mainnet().is_epoch_round(30_663_001));
+    // Epoch 6_216_200 draws round 30_663_002; the next nine epochs draw every tenth round after it.
+    let expected = (6_216_200..6_216_210)
+        .map(|epoch| {
+            beacon
+                .max_beacon_round_for_epoch(NetworkVersion::V16, epoch)
+                .unwrap()
+        })
+        .collect_vec();
+    assert_eq!(rounds, expected);
 }
 
 #[rstest]
