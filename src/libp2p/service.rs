@@ -334,7 +334,7 @@ impl Libp2pService {
         // Relays never speak hello and must survive pruning: protect them, and connect now
         // rather than on the first re-dial tick.
         for peer in self.drand_relays.keys() {
-            self.peer_manager.protect_peer(*peer);
+            self.peer_manager.protect_peer_internally(*peer);
         }
         dial_peers_if_needed(&mut self.swarm, &self.drand_relays, "drand relay");
 

@@ -112,3 +112,7 @@ flowchart TB
 | Reject  | no        | yes              | what no honest peer sends: undecodable payloads, bad or forged signatures                         |
 
 Forest only listens to its unchained network (`quicknet`). As in Lotus there is no time window: a round only has to be newer than the last one accepted, so a slow local clock never loses a round, and a forged one is rejected by its signature.
+
+## Connecting to the relays
+
+The relays are listed in the `drand` network config, under `relays`. For `quicknet` the default is `/dnsaddr/api.drand.sh`, `/dnsaddr/api2.drand.sh` and `/dnsaddr/api3.drand.sh`, the same list as Lotus. `FOREST_DRAND_QUICKNET_CONFIG` can override it, and an empty list turns the relay connections off.
