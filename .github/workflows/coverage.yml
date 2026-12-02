@@ -100,6 +100,9 @@ jobs:
           path: ${{ env.FOREST_ACTOR_BUNDLE_PATH }}
           key: actor-bundle
       - name: Fetch proof params and RPC test snapshots
+        # Tests fetch missing snapshots on demand.
+        continue-on-error: true
+        timeout-minutes: 15
         run: |
           # Use the same profile to re-use some compilation artifacts and speed up the entire job.
           cargo llvm-cov run --profile codecov --no-report --bin forest-dev --no-default-features -- fetch-test-snapshots --actor-bundle "$FOREST_ACTOR_BUNDLE_PATH"
