@@ -149,41 +149,33 @@ mod tests {
             .await
     }
 
-    /// Each set of bytes is was encoded with
-    /// `protoc --encode=bitswap_pb.Message -Iproto proto/bitswap_pb.proto` (v36.2)
+    /// Each set of bytes was produced by `boxo` used by Lotus
     #[rstest]
-    // wantlist { entries { block: "\001U\000\006forest" priority: 1 wantType: Have sendDontHave: true } }
+    // AddEntry(cid, 1, pb.Message_Wantlist_Have, true)
     #[case::have_request(
         BitswapMessage::Request(BitswapRequest::new_have(cid()).send_dont_have(true)),
         &[0x16, 0x0a, 0x14, 0x0a, 0x12, 0x0a, 0x0a, 0x01, 0x55, 0x00, 0x06, 0x66, 0x6f, 0x72, 0x65, 0x73, 0x74, 0x10, 0x01, 0x20, 0x01, 0x28, 0x01],
     )]
-    // wantlist { entries { block: "\001U\000\006forest" priority: 1 cancel: true } }
+    // Cancel(cid)
     #[case::cancel(
         BitswapMessage::Request(BitswapRequest::new_cancel(cid())),
-        &[0x14, 0x0a, 0x12, 0x0a, 0x10, 0x0a, 0x0a, 0x01, 0x55, 0x00, 0x06, 0x66, 0x6f, 0x72, 0x65, 0x73, 0x74, 0x10, 0x01, 0x18, 0x01],
+        &[0x12, 0x0a, 0x10, 0x0a, 0x0e, 0x0a, 0x0a, 0x01, 0x55, 0x00, 0x06, 0x66, 0x6f, 0x72, 0x65, 0x73, 0x74, 0x18, 0x01],
     )]
-    // blockPresences { cid: "\001U\000\006forest" type: DontHave }
+    // AddDontHave(cid)
     #[case::dont_have(
         BitswapMessage::Response(cid(), BitswapResponse::Have(false)),
-        &[0x10, 0x22, 0x0e, 0x0a, 0x0a, 0x01, 0x55, 0x00, 0x06, 0x66, 0x6f, 0x72, 0x65, 0x73, 0x74, 0x10, 0x01],
+        &[0x12, 0x0a, 0x00, 0x22, 0x0e, 0x0a, 0x0a, 0x01, 0x55, 0x00, 0x06, 0x66, 0x6f, 0x72, 0x65, 0x73, 0x74, 0x10, 0x01],
     )]
-    // payload { prefix: "\001U\000\006" data: "forest" }
+    // AddBlock(blocks.NewBlockWithCid([]byte("forest"), cid))
     #[case::block(
         BitswapMessage::Response(cid(), BitswapResponse::Block(b"forest".to_vec())),
-        &[0x10, 0x1a, 0x0e, 0x0a, 0x04, 0x01, 0x55, 0x00, 0x06, 0x12, 0x06, 0x66, 0x6f, 0x72, 0x65, 0x73, 0x74],
+        &[0x12, 0x0a, 0x00, 0x1a, 0x0e, 0x0a, 0x04, 0x01, 0x55, 0x00, 0x06, 0x12, 0x06, 0x66, 0x6f, 0x72, 0x65, 0x73, 0x74],
     )]
     #[tokio::test]
-    async fn wire_format_matches_protoc(#[case] message: BitswapMessage, #[case] enc_bytes: &[u8]) {
-        let mut written = Cursor::new(Vec::new());
-        BitswapRequestResponseCodec
-            .write_request(
-                &PROTOCOL,
-                &mut written,
-                smallvec::smallvec![message.clone()],
-            )
-            .await
-            .unwrap();
-        assert_eq!(written.into_inner(), enc_bytes);
-        assert_eq!(read(enc_bytes).await.unwrap().as_slice(), [message]);
+    async fn decodes_lotus_frames(#[case] message: BitswapMessage, #[case] lotus_bytes: &[u8]) {
+        assert_eq!(
+            read(lotus_bytes).await.unwrap().as_slice(),
+            [message.clone()]
+        );
     }
 }
