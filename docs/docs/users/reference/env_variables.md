@@ -131,6 +131,13 @@ Intended for controlled cross-system token sharing where expiration validation m
     "hash": "52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971",
     "groupHash": "f477d5c89f21a17c863a7f937c6a6d15859414d2be09cd448d4279af331c5d3e"
   },
-  "network_type": "Quicknet"
+  "network_type": "Quicknet",
+  "relays": [
+    "/dnsaddr/api.drand.sh",
+    "/dnsaddr/api2.drand.sh",
+    "/dnsaddr/api3.drand.sh"
+  ]
 }
 ```
+
+`relays` lists the `gossipsub` relays Forest connects to for beacon entries. The override replaces the whole built-in config, so an override without `relays`, or with an empty list, stops Forest from connecting to the relays; beacon entries then come from HTTP.
