@@ -53,10 +53,6 @@ pub(super) enum Permissions {
 
 /// Runs `lotus-miner <args>` in the miner's container with `node` as the command's full node and
 /// returns its trimmed stdout.
-///
-/// # Errors
-/// `node` is [`Node::Lotus`] with [`Permissions::Admin`], a harness variable is not set, or the
-/// command exits non-zero; the error then carries its stderr.
 pub(super) fn lotus_miner_exec(node: Node, args: &[&str]) -> anyhow::Result<String> {
     let api_info = match node {
         Node::Forest(Permissions::Read) => {
