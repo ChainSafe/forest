@@ -51,6 +51,7 @@ fn drand_queue(topic: &TopicHash, capacity: usize) -> DrandGossipQueue {
         topic: topic.to_string(),
         sender,
         receiver,
+        relays: Default::default(),
     }
 }
 
