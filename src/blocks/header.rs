@@ -422,6 +422,7 @@ mod tests {
         assert!(header.signing_bytes().is_err());
     }
 
+    // Positions of the header's array fields, in its CBOR tuple.
     const BEACON_ENTRIES_FIELD: usize = 3;
     const WINNING_POST_PROOFS_FIELD: usize = 4;
     const PARENTS_FIELD: usize = 5;

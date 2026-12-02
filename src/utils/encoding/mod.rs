@@ -68,12 +68,12 @@ pub fn calc_encoded_len<T: serde::Serialize>(value: &T) -> Result<usize, fvm_ipl
     Ok(sink.0)
 }
 
-/// The array length `cbor-gen` enforces, both when encoding and decoding, on fields without a `maxlen` tag of their own.
+/// The array length `cbor-gen` enforces by default, both when encoding and decoding. Lotus raises it for some fields with a `cborgen:"maxlen=N"` struct tag, such as the message lists in chain-exchange responses.
 ///
 /// <https://github.com/whyrusleeping/cbor-gen/blob/v0.3.1/gen.go#L16>
 pub const CBOR_GEN_MAX_LENGTH: usize = 8192;
 
-/// Array (de)serialization with the [`CBOR_GEN_MAX_LENGTH`] check, for fields Lotus encodes with `cbor-gen` and no `maxlen` tag.
+/// Array (de)serialization with the [`CBOR_GEN_MAX_LENGTH`] check, for fields where Lotus keeps the `cbor-gen` default.
 pub mod cbor_gen_array {
     use super::{CBOR_GEN_MAX_LENGTH, Deserializer, Serializer, de, ser};
 
