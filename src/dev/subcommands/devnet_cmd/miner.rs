@@ -7,6 +7,7 @@
 mod api;
 mod devnet;
 mod onboarding;
+mod operator;
 mod wdpost;
 mod worker_key;
 
@@ -57,16 +58,25 @@ impl MinerTestCommand {
             test_threads: Some(1),
             ..Default::default()
         };
-        libtest_mimic::run(&args, groups.into_iter().flat_map(tests).collect()).exit();
+        libtest_mimic::run(
+            &args,
+            groups
+                .into_iter()
+                .flat_map(|group| tests(group, self.ignored))
+                .collect(),
+        )
+        .exit();
     }
 }
 
-fn tests(group: Group) -> Vec<Trial> {
-    match group {
-        Group::Onboarding => onboarding::tests(),
-        Group::Wdpost => wdpost::tests(),
-        Group::WorkerKey => worker_key::tests(),
-    }
+fn tests(group: Group, ignored: bool) -> Vec<Trial> {
+    let (name, mut tests) = match group {
+        Group::Onboarding => ("onboarding", onboarding::tests()),
+        Group::Wdpost => ("wdpost", wdpost::tests()),
+        Group::WorkerKey => ("worker_key", worker_key::tests()),
+    };
+    tests.extend(operator::tests(name, ignored));
+    tests
 }
 
 /// Calls `request` on `node`, naming the node and the method in the error.

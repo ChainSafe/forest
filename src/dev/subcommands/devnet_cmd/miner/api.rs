@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0, MIT
 
 //! The miner the trials drive: a `lotus-miner` whose full node is Forest, reached through the
-//! Lotus Miner JSON-RPC API, which Forest's RPC does not define.
+//! Lotus Miner JSON-RPC API, which Forest's RPC does not define, and through its CLI.
 
-use crate::dev::subcommands::tests_cmd::helpers::{harness_env, poll};
+use crate::dev::subcommands::tests_cmd::helpers::{docker, harness_env, poll};
 use crate::rpc::{ApiPaths, Client, Request};
 use crate::shim::address::Address;
 use crate::utils::UrlFromMultiAddr;
@@ -33,6 +33,57 @@ impl TestMiner {
             api: MinerApi::connect()?,
         })
     }
+}
+
+/// The full node of one `lotus-miner` command and the permissions the command has on it.
+#[derive(Debug)]
+pub(super) enum Node {
+    Forest(Permissions),
+    Lotus(Permissions),
+}
+
+/// What a `lotus-miner` command may call on its full node.
+#[derive(Debug)]
+pub(super) enum Permissions {
+    /// The read methods only: the command gets no token.
+    Read,
+    /// Every method: the command gets the node's admin token.
+    Admin,
+}
+
+/// Runs `lotus-miner <args>` in the miner's container with `node` as the command's full node and
+/// returns its trimmed stdout.
+pub(super) fn lotus_miner_exec(node: Node, args: &[&str]) -> anyhow::Result<String> {
+    let api_info = match node {
+        Node::Forest(Permissions::Read) => {
+            let port = harness_env("FOREST_RPC_PORT")?;
+            format!("/dns/forest/tcp/{port}/http")
+        }
+        Node::Forest(Permissions::Admin) => {
+            let port = harness_env("FOREST_RPC_PORT")?;
+            let data_dir = harness_env("FOREST_DATA_DIR")?;
+            // The shell in the container reads the token, so it stays out of the `docker`
+            // arguments that a failure prints.
+            format!("$(cat '{data_dir}/token.jwt'):/dns/forest/tcp/{port}/http")
+        }
+        Node::Lotus(Permissions::Read) => {
+            let port = harness_env("LOTUS_RPC_PORT")?;
+            format!("/dns/lotus/tcp/{port}/http")
+        }
+        Node::Lotus(Permissions::Admin) => {
+            bail!("`lotus-miner` with Lotus's admin token is not supported: no trial needs it")
+        }
+    };
+    // A `docker exec` gets nothing the container's entrypoint shell exports, hence the export.
+    let script = format!("export FULLNODE_API_INFO=\"{api_info}\" && exec lotus-miner \"$@\"");
+    let mut full = vec!["exec", "lotus-miner", "sh", "-c", &script, "lotus-miner"];
+    full.extend_from_slice(args);
+    docker(&full).with_context(|| {
+        format!(
+            "`lotus-miner {}` with {node:?} as its full node",
+            args.join(" ")
+        )
+    })
 }
 
 /// The Lotus Miner API; its token must be admin, since the batch flushes are admin methods.
