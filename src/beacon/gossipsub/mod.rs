@@ -167,7 +167,7 @@ impl DrandGossip {
                 Ok(false) => ValidationStatus::InvalidSignature,
                 Err(e) => {
                     debug!(round, %source, "drand entry could not be verified: {e:#}");
-                    ValidationStatus::Malformed
+                    ValidationStatus::InvalidSignature
                 }
             };
         debug!(round, %source, ?status, "checked drand entry from gossipsub");
