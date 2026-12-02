@@ -33,6 +33,8 @@
 
 - [#7885](https://github.com/ChainSafe/forest/issues/7885): Added the `--skip-enriched` daemon flag to skip downloading the enriched snapshots when importing a snapshot from a URL.
 
+- [#7544](https://github.com/ChainSafe/forest/pull/7544): Forest now receives Drand beacon entries over `gossipsub` and falls back to HTTP only on a cache miss.
+
 ### Changed
 
 - [#7887](https://github.com/ChainSafe/forest/issues/7887): `forest-cli sync status` and the `forest-tool api compare` report print timestamps in RFC 3339 with a `Z` suffix.
@@ -72,8 +74,6 @@ Non-mandatory release for all node operators. Highlights: importing enriched sna
 - [#7729](https://github.com/ChainSafe/forest/issues/7729): Blocks built by `Filecoin.MinerCreateBlock` set the header `ForkSignaling` field to `0xF02E57ED` to mark them as produced through Forest. Set `FOREST_BLOCK_FORK_SIGNALING` to override it, or to `0` to opt out.
 
 - [#7790](https://github.com/ChainSafe/forest/issues/7790): Implemented the `Filecoin.ID` RPC method for Lotus API compatibility. It returns the node's peer ID, which `lotus net id` and `lotus-miner info all` read.
-
-- [#7544](https://github.com/ChainSafe/forest/pull/7544): Forest now receives Drand beacon entries over `gossipsub` and falls back to HTTP only on a cache miss.
 
 ### Changed
 
