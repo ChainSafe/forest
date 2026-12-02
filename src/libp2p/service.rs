@@ -341,8 +341,8 @@ impl Libp2pService {
             warn!("Failed to bootstrap with Kademlia: {e:#}");
         }
 
-        // Relays never speak hello and must survive pruning: protect them, and connect now
-        // rather than on the first re-dial tick.
+        // Drand relays never send hello, so the hello timeout would close each connection after 30s,
+        // protecting them prevents that, and also keeps them out of pruning and bans
         if let Some(drand) = &self.drand_gossip {
             for peer in drand.relays.keys() {
                 self.peer_manager.protect_peer_internally(*peer);
