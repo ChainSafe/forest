@@ -109,6 +109,6 @@ flowchart TB
 | ------- | --------- | ---------------- | ------------------------------------------------------------------------------------------ |
 | Accept  | yes       | no               | a round that verifies against the chain's public key and wasn't cached yet                 |
 | Ignore  | no        | no               | what we can't use: undecodable payloads, rounds no block can carry, stale ones, duplicates |
-| Reject  | no        | yes              | what no honest peer sends: bad or forged signatures |
+| Reject  | no        | yes              | what no honest peer sends: bad or forged signatures                                        |
 
 Forest only listens to its unchained network (`quicknet`). As in Lotus there is no time window: a round only has to be newer than the last one accepted, so a slow local clock never loses a round, and a forged one is rejected by its signature.
