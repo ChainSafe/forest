@@ -223,10 +223,10 @@ impl Libp2pService {
         genesis_cid: Cid,
         beacon_schedule: &BeaconSchedule,
     ) -> anyhow::Result<Self> {
+        let drand_beacon = beacon_schedule.unchained_beacon();
         let drand_topic =
-            drand_topic(beacon_schedule).map(|topic| IdentTopic::new(topic.into_string()));
-        let drand_relays = beacon_schedule
-            .unchained_beacon()
+            drand_beacon.map(|beacon| IdentTopic::new(drand_topic(beacon).into_string()));
+        let drand_relays = drand_beacon
             .map(|beacon| beacon.relays())
             .unwrap_or_default();
         let behaviour = ForestBehaviour::new(
