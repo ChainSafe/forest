@@ -68,6 +68,61 @@ pub fn calc_encoded_len<T: serde::Serialize>(value: &T) -> Result<usize, fvm_ipl
     Ok(sink.0)
 }
 
+/// The array length `cbor-gen` enforces by default, both when encoding and decoding. Lotus raises it for some fields with a `cborgen:"maxlen=N"` struct tag, such as the message lists in chain-exchange responses.
+///
+/// <https://github.com/whyrusleeping/cbor-gen/blob/v0.3.1/gen.go#L16>
+pub const CBOR_GEN_MAX_LENGTH: usize = 8192;
+
+/// Array (de)serialization with the [`CBOR_GEN_MAX_LENGTH`] check, for fields where Lotus keeps the `cbor-gen` default.
+pub mod cbor_gen_array {
+    use super::{CBOR_GEN_MAX_LENGTH, Deserializer, Serializer, de, ser};
+
+    /// Number of elements in an array field.
+    pub trait ArrayLen {
+        fn array_len(&self) -> usize;
+    }
+
+    impl<T> ArrayLen for Vec<T> {
+        fn array_len(&self) -> usize {
+            self.len()
+        }
+    }
+
+    impl<T: ArrayLen + ?Sized> ArrayLen for &T {
+        fn array_len(&self) -> usize {
+            (**self).array_len()
+        }
+    }
+
+    pub fn serialize<T, S>(array: &T, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        T: serde::Serialize + ArrayLen,
+        S: Serializer,
+    {
+        check_len(array).map_err(ser::Error::custom)?;
+        serde::Serialize::serialize(array, serializer)
+    }
+
+    pub fn deserialize<'de, T, D>(deserializer: D) -> Result<T, D::Error>
+    where
+        T: serde::Deserialize<'de> + ArrayLen,
+        D: Deserializer<'de>,
+    {
+        let array = T::deserialize(deserializer)?;
+        check_len(&array).map_err(de::Error::custom)?;
+        Ok(array)
+    }
+
+    fn check_len(array: &impl ArrayLen) -> anyhow::Result<()> {
+        let len = array.array_len();
+        anyhow::ensure!(
+            len <= CBOR_GEN_MAX_LENGTH,
+            "array has {len} elements, more than the limit of {CBOR_GEN_MAX_LENGTH}"
+        );
+        Ok(())
+    }
+}
+
 /// `serde_bytes` with max length check
 pub mod serde_byte_array {
     use super::*;

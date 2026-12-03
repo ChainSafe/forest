@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0, MIT
 
 use crate::shim::version::NetworkVersion;
+use crate::utils::encoding::serde_byte_array::BYTE_ARRAY_MAX_LEN;
 use anyhow::bail;
 use cid::Cid;
 use fvm_ipld_encoding::repr::{Deserialize_repr, Serialize_repr};
@@ -330,19 +331,24 @@ macro_rules! sector_size_conversion {
 
 sector_size_conversion!(SectorSizeV2, SectorSizeV3, SectorSizeV4);
 
-#[derive(
-    serde::Serialize,
-    serde::Deserialize,
-    Clone,
-    Debug,
-    PartialEq,
-    derive_more::From,
-    derive_more::Into,
-    derive_more::Deref,
-    Eq,
-)]
+#[derive(Clone, Debug, PartialEq, derive_more::From, derive_more::Into, derive_more::Deref, Eq)]
 #[cfg_attr(test, derive(derive_quickcheck_arbitrary::Arbitrary))]
 pub struct PoStProof(PoStProofV4);
+
+impl Serialize for PoStProof {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        Self::check_proof_bytes_len(&self.0.proof_bytes).map_err(serde::ser::Error::custom)?;
+        self.0.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for PoStProof {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let proof = Self(Deserialize::deserialize(deserializer)?);
+        Self::check_proof_bytes_len(&proof.proof_bytes).map_err(serde::de::Error::custom)?;
+        Ok(proof)
+    }
+}
 
 impl Hash for PoStProof {
     fn hash<H: Hasher>(&self, state: &mut H) {
@@ -356,6 +362,18 @@ impl Hash for PoStProof {
 }
 
 impl PoStProof {
+    /// Fails when `proof_bytes` exceed the limit Lotus enforces when encoding or decoding a proof.
+    ///
+    /// <https://github.com/filecoin-project/go-state-types/blob/v0.20.0-dev/proof/cbor_gen.go#L118-L120>
+    fn check_proof_bytes_len(proof_bytes: &[u8]) -> anyhow::Result<()> {
+        let len = proof_bytes.len();
+        anyhow::ensure!(
+            len <= BYTE_ARRAY_MAX_LEN,
+            "PoSt proof bytes are {len} bytes, more than the limit of {BYTE_ARRAY_MAX_LEN}"
+        );
+        Ok(())
+    }
+
     pub fn new(reg_post_proof: RegisteredPoStProof, proof_bytes: Vec<u8>) -> Self {
         PoStProof(PoStProofV4 {
             post_proof: *reg_post_proof,
@@ -409,6 +427,31 @@ pub fn convert_window_post_proof_v1_to_v1p1(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use fvm_ipld_encoding::{from_slice, to_vec};
+
+    fn post_proof(proof_bytes_len: usize) -> PoStProof {
+        PoStProof::new(RegisteredPoStProof::from(0), vec![0; proof_bytes_len])
+    }
+
+    #[test]
+    fn post_proof_bytes_at_lotus_limit_decode() {
+        let proof = post_proof(2_097_152);
+        let cbor = to_vec(&proof).unwrap();
+        assert!(from_slice::<PoStProof>(&cbor).unwrap() == proof);
+    }
+
+    #[test]
+    fn post_proof_bytes_over_lotus_limit_do_not_decode() {
+        let cbor = to_vec(&*post_proof(2_097_153)).unwrap();
+        assert!(from_slice::<PoStProof>(&cbor).is_err());
+    }
+
+    #[test]
+    fn post_proof_bytes_over_lotus_limit_do_not_encode() {
+        assert!(to_vec(&post_proof(2_097_153)).is_err());
+    }
+
     #[test]
     fn sector_size_ser_deser() {
         let orig_sector_size = fvm_shared3::sector::SectorSize::_2KiB;

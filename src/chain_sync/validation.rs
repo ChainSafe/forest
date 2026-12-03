@@ -561,7 +561,8 @@ mod tests {
     #[test]
     fn gossip_block_validator_rejects_too_many_messages() {
         let mut block = make_valid_gossip_block();
-        block.bls_messages = vec![Cid::default(); 10_001];
+        block.bls_messages = vec![Cid::default(); 5_001];
+        block.secpk_messages = vec![Cid::default(); 5_000];
         let genesis = make_genesis();
         let seen = SeenBlockCache::default();
 
