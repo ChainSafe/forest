@@ -115,4 +115,6 @@ Forest only listens to its unchained network (`quicknet`). As in Lotus there is 
 
 ## Connecting to the relays
 
-The relays are listed in the `drand` network config, under `relays`. For `quicknet` the default is `/dnsaddr/api.drand.sh`, `/dnsaddr/api2.drand.sh` and `/dnsaddr/api3.drand.sh`, the same list as Lotus. `FOREST_DRAND_QUICKNET_CONFIG` can override it, and an empty list turns the relay connections off.
+Receiving rounds only requires being in the libp2p gossipsub mesh of the `drand` topic, where every peer forwards the rounds it verifies. Connecting to the relays is optional.
+
+The relays are listed in the `drand` network config, under `relays`. For `quicknet` the default is `/dnsaddr/api.drand.sh`, `/dnsaddr/api2.drand.sh` and `/dnsaddr/api3.drand.sh`. `FOREST_DRAND_QUICKNET_CONFIG` can override the list.

@@ -671,6 +671,20 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn resolve_relays_keeps_relays_with_a_peer_id() {
+        let peer = PeerId::random();
+        let with_peer: Multiaddr = format!("/ip4/127.0.0.1/tcp/44544/p2p/{peer}")
+            .parse()
+            .unwrap();
+        let without_peer: Multiaddr = "/ip4/127.0.0.2/tcp/44544".parse().unwrap();
+
+        let relays = resolve_relays(&[with_peer.clone(), without_peer]).await;
+
+        assert_eq!(relays.len(), 1);
+        assert_eq!(relays.get(&peer), Some(&with_peer));
+    }
+
+    #[tokio::test]
     async fn resolve_libp2p_dnsaddr_test() {
         async fn run() -> anyhow::Result<()> {
             let addr = Multiaddr::from_str("/dnsaddr/bootstrap.libp2p.io").unwrap();

@@ -140,4 +140,3 @@ Intended for controlled cross-system token sharing where expiration validation m
 }
 ```
 
-`relays` lists the `gossipsub` relays Forest connects to for beacon entries. The override replaces the whole built-in config, so an override without `relays`, or with an empty list, stops Forest from connecting to the relays; beacon entries then come from HTTP.
