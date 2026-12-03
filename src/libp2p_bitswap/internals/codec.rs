@@ -136,10 +136,10 @@ mod tests {
 
     const PROTOCOL: &str = "/ipfs/bitswap/1.2.0";
 
-    fn cid() -> Cid {
+    fn cid(data: &[u8]) -> Cid {
         Cid::new_v1(
             fvm_ipld_encoding::IPLD_RAW,
-            MultihashCode::Identity.digest(b"forest"),
+            MultihashCode::Identity.digest(data),
         )
     }
 
@@ -153,29 +153,40 @@ mod tests {
     #[rstest]
     // AddEntry(cid, 1, pb.Message_Wantlist_Have, true)
     #[case::have_request(
-        BitswapMessage::Request(BitswapRequest::new_have(cid()).send_dont_have(true)),
+        vec![BitswapMessage::Request(BitswapRequest::new_have(cid(b"forest")).send_dont_have(true))],
         &[0x16, 0x0a, 0x14, 0x0a, 0x12, 0x0a, 0x0a, 0x01, 0x55, 0x00, 0x06, 0x66, 0x6f, 0x72, 0x65, 0x73, 0x74, 0x10, 0x01, 0x20, 0x01, 0x28, 0x01],
     )]
     // Cancel(cid)
     #[case::cancel(
-        BitswapMessage::Request(BitswapRequest::new_cancel(cid())),
+        vec![BitswapMessage::Request(BitswapRequest::new_cancel(cid(b"forest")))],
         &[0x12, 0x0a, 0x10, 0x0a, 0x0e, 0x0a, 0x0a, 0x01, 0x55, 0x00, 0x06, 0x66, 0x6f, 0x72, 0x65, 0x73, 0x74, 0x18, 0x01],
     )]
     // AddDontHave(cid)
     #[case::dont_have(
-        BitswapMessage::Response(cid(), BitswapResponse::Have(false)),
+        vec![BitswapMessage::Response(cid(b"forest"), BitswapResponse::Have(false))],
         &[0x12, 0x0a, 0x00, 0x22, 0x0e, 0x0a, 0x0a, 0x01, 0x55, 0x00, 0x06, 0x66, 0x6f, 0x72, 0x65, 0x73, 0x74, 0x10, 0x01],
     )]
     // AddBlock(blocks.NewBlockWithCid([]byte("forest"), cid))
     #[case::block(
-        BitswapMessage::Response(cid(), BitswapResponse::Block(b"forest".to_vec())),
+        vec![BitswapMessage::Response(cid(b"forest"), BitswapResponse::Block(b"forest".to_vec()))],
         &[0x12, 0x0a, 0x00, 0x1a, 0x0e, 0x0a, 0x04, 0x01, 0x55, 0x00, 0x06, 0x12, 0x06, 0x66, 0x6f, 0x72, 0x65, 0x73, 0x74],
     )]
+    // AddEntry(forest, 1, pb.Message_Wantlist_Have, true); AddEntry(lotus, 1, pb.Message_Wantlist_Block, false)
+    // AddBlock(blocks.NewBlockWithCid([]byte("forest"), forest)); AddDontHave(lotus)
+    #[case::multi_entry(
+        vec![
+            BitswapMessage::Request(BitswapRequest::new_block(cid(b"lotus"))),
+            BitswapMessage::Request(BitswapRequest::new_have(cid(b"forest")).send_dont_have(true)),
+            BitswapMessage::Response(cid(b"forest"), BitswapResponse::Block(b"forest".to_vec())),
+            BitswapMessage::Response(cid(b"lotus"), BitswapResponse::Have(false)),
+        ],
+        &[0x44, 0x0a, 0x23, 0x0a, 0x0d, 0x0a, 0x09, 0x01, 0x55, 0x00, 0x05, 0x6c, 0x6f, 0x74, 0x75, 0x73, 0x10, 0x01, 0x0a, 0x12, 0x0a, 0x0a, 0x01, 0x55, 0x00, 0x06, 0x66, 0x6f, 0x72, 0x65, 0x73, 0x74, 0x10, 0x01, 0x20, 0x01, 0x28, 0x01, 0x1a, 0x0e, 0x0a, 0x04, 0x01, 0x55, 0x00, 0x06, 0x12, 0x06, 0x66, 0x6f, 0x72, 0x65, 0x73, 0x74, 0x22, 0x0d, 0x0a, 0x09, 0x01, 0x55, 0x00, 0x05, 0x6c, 0x6f, 0x74, 0x75, 0x73, 0x10, 0x01],
+    )]
     #[tokio::test]
-    async fn decodes_lotus_frames(#[case] message: BitswapMessage, #[case] lotus_bytes: &[u8]) {
-        assert_eq!(
-            read(lotus_bytes).await.unwrap().as_slice(),
-            [message.clone()]
-        );
+    async fn decodes_lotus_frames(
+        #[case] expected: Vec<BitswapMessage>,
+        #[case] lotus_bytes: &[u8],
+    ) {
+        assert_eq!(read(lotus_bytes).await.unwrap().into_vec(), expected);
     }
 }
