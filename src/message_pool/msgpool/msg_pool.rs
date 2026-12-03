@@ -331,8 +331,8 @@ where
     ///
     /// A BLS signature cached here is later paired back by `recover_sig` without re-verification, so
     /// callers must pass only already-verified signatures: the add path verifies via
-    /// `validate_for_pool`, and the reorg path replays only messages whose signature was already
-    /// cached (hence verified during block validation).
+    /// `validate_for_pool`, and the reorg path replays only signatures from this cache or from the
+    /// signed-message list of a validated block.
     pub(in crate::message_pool) async fn add_to_pool_unchecked(
         &self,
         cur_ts: &Tipset,
@@ -607,7 +607,8 @@ fn validate_signature(
     sig_val_cache: &SizeTrackingCache<CidWrapper, ()>,
     eth_chain_id: u64,
 ) -> Result<(), Error> {
-    let cid = msg.cid();
+    // The key must cover the signature.
+    let cid = msg.signed_cid();
     if sig_val_cache.get(&cid).is_some() {
         return Ok(());
     }
@@ -690,7 +691,8 @@ mod tests {
     use crate::blocks::RawBlockHeader;
     use crate::chain::ChainStore;
     use crate::db::{DbImpl, MemoryDB};
-    use crate::message_pool::msgpool::tests::message_at_gas_floor;
+    use crate::key_management::{KeyStore, KeyStoreConfig, Wallet};
+    use crate::message_pool::msgpool::tests::{create_smsg, message_at_gas_floor};
     use crate::message_pool::provider::Provider;
     use crate::message_pool::test_provider::TestApi;
     use crate::networks::{ChainConfig, Height};
@@ -1095,5 +1097,21 @@ mod tests {
 
         validate(&hygge_msg).unwrap();
         assert_eq!(validate(&pre_hygge_msg).is_ok(), pre_hygge_floor_accepted);
+    }
+
+    #[test]
+    fn validate_signature_verifies_a_new_signature_for_a_cached_message() {
+        let mut wallet = Wallet::new(KeyStore::new(KeyStoreConfig::Memory).unwrap());
+        let from = wallet.generate_addr(SignatureType::Bls).unwrap();
+        let msg = create_smsg(&from, &from, &mut wallet, 0, 1_000_000, 1);
+        let resigned = SignedMessage::new_unchecked(
+            msg.message().clone(),
+            wallet.sign(&from, b"other bytes").unwrap(),
+        );
+        let cache = SizeTrackingCache::new_without_metrics_registry("sig_val", SIG_VAL_CACHE_SIZE);
+        let eth_chain_id = ChainConfig::default().eth_chain_id;
+
+        validate_signature(&msg, &cache, eth_chain_id).unwrap();
+        assert!(validate_signature(&resigned, &cache, eth_chain_id).is_err());
     }
 }
