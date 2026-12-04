@@ -4,7 +4,9 @@
 use std::{
     cmp,
     collections::VecDeque,
-    io, str,
+    io,
+    net::Ipv4Addr,
+    str,
     task::{Context, Poll},
     time::Duration,
 };
@@ -31,7 +33,16 @@ use libp2p::{
 use tokio::time::Interval;
 use tracing::{debug, info, trace, warn};
 
-use crate::{networks::GenesisNetworkName, utils::version::FOREST_VERSION_STRING};
+use crate::{
+    networks::GenesisNetworkName,
+    utils::{misc::env::is_env_truthy, version::FOREST_VERSION_STRING},
+};
+
+/// Disables the DHT query filter when set to a truthy value. Works like the 
+const DHT_NO_QUERY_FILTER_ENV: &str = "FOREST_P2P_DHT_NO_QUERY_FILTER";
+/// Disables the DHT routing table filter when set to a truthy value. Same name and semantics as
+/// in Lotus.
+const DHT_NO_ROUTING_TABLE_FILTER_ENV: &str = "FOREST_P2P_DHT_NO_ROUTING_TABLE_FILTER";
 
 #[derive(NetworkBehaviour)]
 pub struct DerivedDiscoveryBehaviour {
@@ -75,6 +86,8 @@ pub struct DiscoveryConfig<'a> {
     target_peer_count: u64,
     enable_mdns: bool,
     enable_kademlia: bool,
+    dht_query_filter: bool,
+    dht_routing_table_filter: bool,
     network_name: &'a GenesisNetworkName,
 }
 
@@ -88,6 +101,8 @@ impl<'a> DiscoveryConfig<'a> {
             target_peer_count: u64::MAX,
             enable_mdns: false,
             enable_kademlia: true,
+            dht_query_filter: !is_env_truthy(DHT_NO_QUERY_FILTER_ENV),
+            dht_routing_table_filter: !is_env_truthy(DHT_NO_ROUTING_TABLE_FILTER_ENV),
             network_name,
         }
     }
@@ -121,6 +136,22 @@ impl<'a> DiscoveryConfig<'a> {
         self
     }
 
+    /// Configures if Kademlia dials of peers learned from DHT queries are restricted to public
+    /// addresses. Enabled by default unless `FOREST_P2P_DHT_NO_QUERY_FILTER` is set.
+    #[allow(unused)]
+    pub fn with_dht_query_filter(mut self, value: bool) -> Self {
+        self.dht_query_filter = value;
+        self
+    }
+
+    /// Configures if only public addresses are inserted into the Kademlia routing tables.
+    /// Enabled by default unless `FOREST_P2P_DHT_NO_ROUTING_TABLE_FILTER` is set.
+    #[allow(unused)]
+    pub fn with_dht_routing_table_filter(mut self, value: bool) -> Self {
+        self.dht_routing_table_filter = value;
+        self
+    }
+
     /// Create a `DiscoveryBehaviour` from this configuration.
     pub fn finish(self) -> anyhow::Result<DiscoveryBehaviour> {
         let DiscoveryConfig {
@@ -130,14 +161,24 @@ impl<'a> DiscoveryConfig<'a> {
             target_peer_count,
             enable_mdns,
             enable_kademlia,
+            dht_query_filter,
+            dht_routing_table_filter,
             network_name,
         } = self;
+
+        if !dht_query_filter {
+            info!("DHT query filter is disabled ({DHT_NO_QUERY_FILTER_ENV})");
+        }
+        if !dht_routing_table_filter {
+            info!("DHT routing table filter is disabled ({DHT_NO_ROUTING_TABLE_FILTER_ENV})");
+        }
 
         let mut peers = HashSet::new();
         let kademlia_opt = if enable_kademlia {
             let mut kademlia = new_kademlia(
                 local_peer_id,
                 StreamProtocol::try_from_owned(format!("/fil/kad/{network_name}/kad/1.0.0"))?,
+                dht_routing_table_filter,
             );
             for (peer_id, addr) in &user_defined {
                 kademlia.add_address(peer_id, addr.clone());
@@ -155,6 +196,7 @@ impl<'a> DiscoveryConfig<'a> {
             StreamProtocol::try_from_owned(format!(
                 "/fil/kad/f3-sidecar/{network_name}/kad/1.0.0"
             ))?,
+            dht_routing_table_filter,
         );
 
         let mdns_opt = if enable_mdns {
@@ -185,16 +227,26 @@ impl<'a> DiscoveryConfig<'a> {
             target_peer_count,
             custom_seed_peers: user_defined,
             pending_dial_opts: VecDeque::new(),
+            dht_query_filter,
+            dht_routing_table_filter,
+            pending_kad_dials: HashSet::new(),
         })
     }
 }
 
+/// Creates a Kademlia behaviour. With `manual_bucket_inserts`, connected peers are not added to
+/// the routing table automatically; instead [`kad::Event::RoutablePeer`] and
+/// [`kad::Event::PendingRoutablePeer`] are emitted, see [`add_routable_peer`].
 pub fn new_kademlia(
     peer_id: PeerId,
     protocol: StreamProtocol,
+    manual_bucket_inserts: bool,
 ) -> kad::Behaviour<kad::store::MemoryStore> {
     let store = kad::store::MemoryStore::new(peer_id);
-    let kad_config = kad::Config::new(protocol);
+    let mut kad_config = kad::Config::new(protocol);
+    if manual_bucket_inserts {
+        kad_config.set_kbucket_inserts(kad::BucketInserts::Manual);
+    }
 
     let mut kademlia = kad::Behaviour::with_config(peer_id, store, kad_config);
     // `set_mode(Server)` fixes https://github.com/ChainSafe/forest/issues/3620
@@ -232,6 +284,15 @@ pub struct DiscoveryBehaviour {
     custom_seed_peers: Vec<(PeerId, Multiaddr)>,
     /// Options to configure dials to known peers.
     pending_dial_opts: VecDeque<DialOpts>,
+    /// Restrict dials issued by Kademlia (e.g. to peers learned from DHT queries) to public
+    /// addresses. Counterpart of the Lotus DHT query filter.
+    dht_query_filter: bool,
+    /// Only insert public addresses into the Kademlia routing tables. Counterpart of the Lotus
+    /// DHT routing table filter.
+    dht_routing_table_filter: bool,
+    /// Connection ids of pending dials issued by the inner behaviors (mostly Kademlia) whose
+    /// addresses are subject to the DHT query filter.
+    pending_kad_dials: HashSet<ConnectionId>,
 }
 
 #[derive(Default)]
@@ -345,12 +406,16 @@ impl NetworkBehaviour for DiscoveryBehaviour {
         addresses: &[libp2p::Multiaddr],
         effective_role: libp2p::core::Endpoint,
     ) -> Result<Vec<libp2p::Multiaddr>, ConnectionDenied> {
-        self.discovery.handle_pending_outbound_connection(
+        let mut extra_addresses = self.discovery.handle_pending_outbound_connection(
             connection_id,
             maybe_peer,
             addresses,
             effective_role,
-        )
+        )?;
+        if self.pending_kad_dials.remove(&connection_id) {
+            extra_addresses.retain(is_public_address);
+        }
+        Ok(extra_addresses)
     }
 
     fn on_swarm_event(&mut self, event: FromSwarm) {
@@ -360,6 +425,10 @@ impl NetworkBehaviour for DiscoveryBehaviour {
                 self.peers.insert(e.peer_id);
                 self.pending_events
                     .push_back(DiscoveryEvent::PeerConnected(e.peer_id));
+            }
+            FromSwarm::DialFailure(e) => {
+                // The dial may fail before `handle_pending_outbound_connection` is called.
+                self.pending_kad_dials.remove(&e.connection_id);
             }
             FromSwarm::ConnectionClosed(e) if e.remaining_established == 0 => {
                 self.n_node_connected -= 1;
@@ -431,15 +500,22 @@ impl NetworkBehaviour for DiscoveryBehaviour {
                             if let identify::Event::Received { peer_id, info, .. } = ev {
                                 self.peer_info.entry(*peer_id).or_default().identify_info =
                                     Some(info.clone());
+                                let filter = self.dht_routing_table_filter;
                                 if let Some(kademlia) = self.discovery.kademlia.as_mut() {
                                     for address in &info.listen_addrs {
-                                        kademlia.add_address(peer_id, address.clone());
+                                        if !filter || is_public_address(address) {
+                                            kademlia.add_address(peer_id, address.clone());
+                                        }
                                     }
                                 }
                                 for address in &info.listen_addrs {
-                                    self.discovery
-                                        .kademlia_f3_sidecar
-                                        .add_address(peer_id, address.clone());
+                                    if !filter || is_public_address(address) {
+                                        self.discovery
+                                            .kademlia_f3_sidecar
+                                            .add_address(peer_id, address.clone());
+                                    } else {
+                                        info!("Address {address} filtered out");
+                                    }
                                 }
                             }
                         }
@@ -465,18 +541,30 @@ impl NetworkBehaviour for DiscoveryBehaviour {
                             }
                         },
                         DerivedDiscoveryBehaviourEvent::Kademlia(ev) => match ev {
-                            // Adding to Kademlia buckets is automatic with our config,
-                            // no need to do manually.
                             kad::Event::RoutingUpdated { .. } => {}
-                            kad::Event::RoutablePeer { .. } => {}
-                            kad::Event::PendingRoutablePeer { .. } => {
-                                // Intentionally ignore
+                            // Only emitted with manual bucket inserts, i.e. when the routing
+                            // table filter is enabled.
+                            kad::Event::RoutablePeer { peer, address }
+                            | kad::Event::PendingRoutablePeer { peer, address } => {
+                                if let Some(kademlia) = self.discovery.kademlia.as_mut() {
+                                    add_routable_peer(kademlia, peer, address);
+                                }
                             }
                             other => {
                                 trace!("Libp2p => Unhandled Kademlia event: {:?}", other)
                             }
                         },
-                        DerivedDiscoveryBehaviourEvent::KademliaF3Sidecar(_) => {}
+                        DerivedDiscoveryBehaviourEvent::KademliaF3Sidecar(ev) => match ev {
+                            kad::Event::RoutablePeer { peer, address }
+                            | kad::Event::PendingRoutablePeer { peer, address } => {
+                                add_routable_peer(
+                                    &mut self.discovery.kademlia_f3_sidecar,
+                                    peer,
+                                    address,
+                                );
+                            }
+                            _ => {}
+                        },
                         DerivedDiscoveryBehaviourEvent::Mdns(ev) => match ev {
                             MdnsEvent::Discovered(list) => {
                                 if self.n_node_connected >= self.target_peer_count {
@@ -487,9 +575,14 @@ impl NetworkBehaviour for DiscoveryBehaviour {
                                 }
 
                                 // Add any discovered peers to Kademlia
+                                let filter = self.dht_routing_table_filter;
                                 for (peer_id, multiaddr) in list {
                                     if let Some(kad) = self.discovery.kademlia.as_mut() {
-                                        kad.add_address(peer_id, multiaddr.clone());
+                                        if !filter || is_public_address(multiaddr) {
+                                            kad.add_address(peer_id, multiaddr.clone());
+                                        } else {
+                                            info!("Address {multiaddr} filtered out");
+                                        }
                                     }
                                 }
                             }
@@ -500,6 +593,12 @@ impl NetworkBehaviour for DiscoveryBehaviour {
                         .push_back(DiscoveryEvent::Discovery(Box::new(ev)));
                 }
                 ToSwarm::Dial { opts } => {
+                    // Kademlia dials by peer id only and supplies the addresses (including
+                    // those learned from DHT query responses) through
+                    // `handle_pending_outbound_connection`, where they are filtered.
+                    if self.dht_query_filter && opts.get_peer_id().is_some() {
+                        self.pending_kad_dials.insert(opts.connection_id());
+                    }
                     return Poll::Ready(ToSwarm::Dial { opts });
                 }
                 ToSwarm::NotifyHandler {
@@ -571,6 +670,48 @@ pub(in crate::libp2p) async fn resolve_relays(addrs: &[Multiaddr]) -> HashMap<Pe
     relays
 }
 
+/// Inserts a connected peer that Kademlia reported as route-able into its routing table, but only
+/// via a public address. Counterpart of the Lotus `PublicRoutingTableFilter`.
+fn add_routable_peer(
+    kademlia: &mut kad::Behaviour<kad::store::MemoryStore>,
+    peer: &PeerId,
+    address: &Multiaddr,
+) {
+    if is_public_address(address) {
+        kademlia.add_address(peer, address.clone());
+    } else {
+        trace!("Not adding non-public address {address} of peer {peer} to the routing table");
+    }
+}
+
+fn is_public_address(addr: &Multiaddr) -> bool {
+    !addr.iter().any(|p| matches!(p, Protocol::P2pCircuit))
+        && addr.iter().any(|p| match p {
+            Protocol::Ip4(ip) => is_ipv4_global(ip),
+            Protocol::Ip6(ip) => (0x2000..0x4000).contains(&ip.segments()[0]),
+            _ => false,
+        })
+}
+
+fn is_ipv4_global(ip: Ipv4Addr) -> bool {
+    let octets = ip.octets();
+    !(
+        ip.is_private()
+        || octets[0] == 0 // "This network"
+        || octets[0] == 100 && (octets[1] & 0b1100_0000 == 0b0100_0000) // shared
+        || octets[0] == 127 // loopback
+        || matches!(octets, [169, 254, ..]) // link-local
+        || (matches!(octets, [192, 0, 0, _]) && octets[3] != 9 && octets[3] != 10) // reserved for future protocols
+        || matches!(octets, [192, 0, 2, _] | [198, 51, 100, _] | [203, 0, 113, _]) // documentation
+        || octets[0] == 198 && (octets[1] & 0xfe) == 18 // benchmarking
+        || (octets[0] & 240) == 240 // reserved, including broadcast
+        || (octets[0] >= 224 && octets[0] <= 239) // multicast
+        || u32::from_be_bytes(octets) == u32::from_be_bytes(Ipv4Addr::BROADCAST.octets()) // broadcast
+        || u32::from_be_bytes(octets) == 0
+        // unspecified
+    )
+}
+
 // Note: The function is async because the sync API `hickory_resolver::Resolver` is a wrapper of
 // the async API and does not work inside another tokio runtime
 async fn resolve_libp2p_dnsaddr(name: &str) -> anyhow::Result<Vec<(PeerId, Multiaddr)>> {
@@ -628,6 +769,7 @@ fn parse_dnsaddr_txt(txt: &TXT) -> io::Result<Multiaddr> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ::futures::StreamExt as _;
     use backon::{ExponentialBuilder, Retryable as _};
     use libp2p::{
         Swarm, Transport as _, core::transport::MemoryTransport, identity::Keypair,
@@ -705,41 +847,78 @@ mod tests {
         run.retry(ExponentialBuilder::default()).await.unwrap();
     }
 
+    async fn new_discovery(
+        keypair: Keypair,
+        seed_peers: impl IntoIterator<Item = Multiaddr>,
+        dht_filters: bool,
+    ) -> DiscoveryBehaviour {
+        DiscoveryConfig::new(keypair.public(), &GenesisNetworkName::from("calibnet"))
+            .with_mdns(false)
+            .with_kademlia(true)
+            .with_dht_query_filter(dht_filters)
+            .with_dht_routing_table_filter(dht_filters)
+            .with_user_defined(seed_peers)
+            .await
+            .unwrap()
+            .target_peer_count(128)
+            .finish()
+            .unwrap()
+    }
+
+    async fn new_ephemeral_swarm(
+        seed_peers: Vec<Multiaddr>,
+        dht_filters: bool,
+    ) -> Swarm<DiscoveryBehaviour> {
+        let identity = Keypair::generate_ed25519();
+        let peer_id = PeerId::from(identity.public());
+        let transport = MemoryTransport::default()
+            .or_transport(libp2p::tcp::tokio::Transport::default())
+            .upgrade(libp2p::core::upgrade::Version::V1)
+            .authenticate(libp2p::noise::Config::new(&identity).unwrap())
+            .multiplex(libp2p::yamux::Config::default())
+            .timeout(Duration::from_secs(20))
+            .boxed();
+        Swarm::new(
+            transport,
+            new_discovery(identity, seed_peers, dht_filters).await,
+            peer_id,
+            libp2p::swarm::Config::with_tokio_executor()
+                .with_idle_connection_timeout(Duration::from_secs(5)),
+        )
+    }
+
+    /// Kademlia appends the `/p2p/<peer>` suffix to the addresses it hands out; strip it.
+    fn without_p2p(mut addr: Multiaddr) -> Multiaddr {
+        if matches!(addr.iter().last(), Some(Protocol::P2p(_))) {
+            addr.pop();
+        }
+        addr
+    }
+
+    /// Returns all peers and their addresses (without `/p2p` suffix) in the routing table.
+    fn routing_table(
+        kademlia: &mut kad::Behaviour<kad::store::MemoryStore>,
+    ) -> HashMap<PeerId, Vec<Multiaddr>> {
+        kademlia
+            .kbuckets()
+            .flat_map(|bucket| {
+                bucket
+                    .iter()
+                    .map(|e| {
+                        (
+                            *e.node.key.preimage(),
+                            e.node.value.iter().cloned().map(without_p2p).collect(),
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
     #[tokio::test]
     async fn kademlia_test() {
-        async fn new_discovery(
-            keypair: Keypair,
-            seed_peers: impl IntoIterator<Item = Multiaddr>,
-        ) -> DiscoveryBehaviour {
-            DiscoveryConfig::new(keypair.public(), &GenesisNetworkName::from("calibnet"))
-                .with_mdns(false)
-                .with_kademlia(true)
-                .with_user_defined(seed_peers)
-                .await
-                .unwrap()
-                .target_peer_count(128)
-                .finish()
-                .unwrap()
-        }
-
-        async fn new_ephemeral(seed_peers: Vec<Multiaddr>) -> Swarm<DiscoveryBehaviour> {
-            let identity = Keypair::generate_ed25519();
-            let peer_id = PeerId::from(identity.public());
-            let transport = MemoryTransport::default()
-                .or_transport(libp2p::tcp::tokio::Transport::default())
-                .upgrade(libp2p::core::upgrade::Version::V1)
-                .authenticate(libp2p::noise::Config::new(&identity).unwrap())
-                .multiplex(libp2p::yamux::Config::default())
-                .timeout(Duration::from_secs(20))
-                .boxed();
-            Swarm::new(
-                transport,
-                new_discovery(identity, seed_peers).await,
-                peer_id,
-                libp2p::swarm::Config::with_tokio_executor()
-                    .with_idle_connection_timeout(Duration::from_secs(5)),
-            )
-        }
+        // The test peers only have non-public memory addresses, so the DHT filters are disabled.
+        let new_ephemeral = |seed_peers| new_ephemeral_swarm(seed_peers, false);
 
         let mut b = new_ephemeral(vec![]).await;
         b.listen().with_memory_addr_external().await;
@@ -780,5 +959,162 @@ mod tests {
             _ => None,
         })
         .await;
+    }
+
+    #[test]
+    fn test_public_ip() {
+        assert!(is_public_address(
+            &str::parse("/ip6/2000:12::34:56").unwrap()
+        ));
+        assert!(!is_public_address(&str::parse("/ip6/4000::0").unwrap()));
+        assert!(is_public_address(&str::parse("/ip4/40.0.20.5").unwrap()));
+        assert!(!is_public_address(
+            &str::parse("/ip4/127.0.0.1/tcp/1234").unwrap()
+        ));
+    }
+
+    #[test]
+    fn add_routable_peer_only_inserts_public_addresses() {
+        let local_peer_id = PeerId::random();
+        let mut kademlia =
+            new_kademlia(local_peer_id, StreamProtocol::new("/test/kad/1.0.0"), true);
+        let public_peer = PeerId::random();
+        let private_peer = PeerId::random();
+        let public_addr: Multiaddr = "/ip4/40.0.20.5/tcp/1234".parse().unwrap();
+        let private_addr: Multiaddr = "/ip4/192.168.1.5/tcp/1234".parse().unwrap();
+        let relay_addr: Multiaddr =
+            format!("/ip4/40.0.20.6/tcp/1234/p2p/{public_peer}/p2p-circuit")
+                .parse()
+                .unwrap();
+
+        add_routable_peer(&mut kademlia, &public_peer, &public_addr);
+        add_routable_peer(&mut kademlia, &private_peer, &private_addr);
+        add_routable_peer(&mut kademlia, &private_peer, &relay_addr);
+
+        let table = routing_table(&mut kademlia);
+        assert_eq!(table.len(), 1);
+        assert_eq!(table.get(&public_peer), Some(&vec![public_addr]));
+        assert!(!table.contains_key(&private_peer));
+    }
+
+    #[rstest::rstest]
+    #[case::filter_enabled(true)]
+    #[case::filter_disabled(false)]
+    #[tokio::test]
+    async fn query_filter_restricts_kademlia_dial_addresses(#[case] filter: bool) {
+        let mut behaviour = new_discovery(Keypair::generate_ed25519(), [], filter).await;
+        let peer = PeerId::random();
+        let public_addr: Multiaddr = "/ip4/40.0.20.5/tcp/1234".parse().unwrap();
+        let private_addr: Multiaddr = "/ip4/10.0.0.5/tcp/1234".parse().unwrap();
+        // Bypass the routing table filter to simulate addresses learned from a DHT query.
+        let kademlia = behaviour.discovery.kademlia.as_mut().unwrap();
+        kademlia.add_address(&peer, public_addr.clone());
+        kademlia.add_address(&peer, private_addr.clone());
+
+        // Polling starts a random Kademlia query, which dials the known peer.
+        let opts = std::future::poll_fn(|cx| {
+            loop {
+                match behaviour.poll(cx) {
+                    Poll::Ready(ToSwarm::Dial { opts }) => return Poll::Ready(opts),
+                    Poll::Ready(_) => continue,
+                    Poll::Pending => return Poll::Pending,
+                }
+            }
+        });
+        let opts = tokio::time::timeout(Duration::from_secs(5), opts)
+            .await
+            .expect("Kademlia should dial the known peer");
+        assert_eq!(opts.get_peer_id(), Some(peer));
+        let dial_id = opts.connection_id();
+        assert_eq!(behaviour.pending_kad_dials.contains(&dial_id), filter);
+
+        let addresses = behaviour
+            .handle_pending_outbound_connection(dial_id, Some(peer), &[], Endpoint::Dialer)
+            .unwrap()
+            .into_iter()
+            .map(without_p2p)
+            .collect::<Vec<_>>();
+        if filter {
+            assert_eq!(addresses, vec![public_addr.clone()]);
+        } else {
+            assert!(addresses.contains(&public_addr));
+            assert!(addresses.contains(&private_addr));
+        }
+        assert!(behaviour.pending_kad_dials.is_empty());
+
+        // Dials not issued by the inner behaviours are left untouched.
+        let addresses = behaviour
+            .handle_pending_outbound_connection(
+                ConnectionId::new_unchecked(usize::MAX),
+                Some(peer),
+                &[],
+                Endpoint::Dialer,
+            )
+            .unwrap()
+            .into_iter()
+            .map(without_p2p)
+            .collect::<Vec<_>>();
+        assert!(addresses.contains(&public_addr));
+        assert!(addresses.contains(&private_addr));
+    }
+
+    #[tokio::test]
+    async fn pending_kad_dial_is_removed_on_dial_failure() {
+        let mut behaviour = new_discovery(Keypair::generate_ed25519(), [], true).await;
+        let connection_id = ConnectionId::new_unchecked(usize::MAX);
+        behaviour.pending_kad_dials.insert(connection_id);
+        behaviour.on_swarm_event(FromSwarm::DialFailure(DialFailure {
+            peer_id: Some(PeerId::random()),
+            error: &libp2p::swarm::DialError::NoAddresses,
+            connection_id,
+        }));
+        assert!(behaviour.pending_kad_dials.is_empty());
+    }
+
+    #[rstest::rstest]
+    #[case::filter_enabled(true)]
+    #[case::filter_disabled(false)]
+    #[tokio::test]
+    async fn routing_table_filter_rejects_non_public_peers(#[case] filter: bool) {
+        let mut a = new_ephemeral_swarm(vec![], filter).await;
+        let mut b = new_ephemeral_swarm(vec![], filter).await;
+        b.listen().with_memory_addr_external().await;
+        let b_peer_id = *b.local_peer_id();
+        a.connect(&mut b).await;
+        tokio::spawn(b.loop_on_next());
+
+        // Wait until `a` has learned `b`'s listen addresses via identify and Kademlia has
+        // confirmed that `b` supports the DHT protocol.
+        let (mut identified, mut routable) = (false, false);
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !(identified && routable) {
+                if let SwarmEvent::Behaviour(DiscoveryEvent::Discovery(ev)) =
+                    a.select_next_some().await
+                {
+                    match *ev {
+                        DerivedDiscoveryBehaviourEvent::Identify(identify::Event::Received {
+                            peer_id,
+                            ..
+                        }) if peer_id == b_peer_id => identified = true,
+                        DerivedDiscoveryBehaviourEvent::Kademlia(
+                            kad::Event::RoutablePeer { peer, .. }
+                            | kad::Event::RoutingUpdated { peer, .. },
+                        ) if peer == b_peer_id => routable = true,
+                        _ => {}
+                    }
+                }
+            }
+        })
+        .await
+        .expect("`a` should identify `b`");
+
+        let kademlia = a.behaviour_mut().discovery.kademlia.as_mut().unwrap();
+        // `b` only has a non-public memory address.
+        assert_eq!(routing_table(kademlia).contains_key(&b_peer_id), !filter);
+        assert_eq!(
+            routing_table(&mut a.behaviour_mut().discovery.kademlia_f3_sidecar)
+                .contains_key(&b_peer_id),
+            !filter
+        );
     }
 }
