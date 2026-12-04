@@ -192,17 +192,20 @@ impl Provider for TestApi {
         &self,
         h: &CachingBlockHeader,
     ) -> Result<(Vec<Message>, Vec<SignedMessage>), Error> {
-        let inner = self.inner.lock();
-        let v: Vec<Message> = Vec::new();
-        let thing = inner.bmsgs.get(h.cid());
-
-        match thing {
-            Some(s) => Ok((v, s.clone())),
-            None => {
-                let temp: Vec<SignedMessage> = Vec::new();
-                Ok((v, temp))
-            }
-        }
+        // Like the chain store, a block carries its BLS messages unsigned.
+        let (bls, signed): (Vec<_>, Vec<_>) = self
+            .inner
+            .lock()
+            .bmsgs
+            .get(h.cid())
+            .into_iter()
+            .flatten()
+            .cloned()
+            .partition(SignedMessage::is_bls);
+        Ok((
+            bls.into_iter().map(SignedMessage::into_message).collect(),
+            signed,
+        ))
     }
 
     fn load_tipset(&self, tsk: &TipsetKey) -> Result<Tipset, Error> {
