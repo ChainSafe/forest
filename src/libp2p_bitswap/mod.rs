@@ -26,6 +26,7 @@ use std::io::Result as IOResult;
 use cid::Cid;
 use tracing::*;
 
+#[rustfmt::skip]
 mod bitswap_pb;
 
 mod internals;

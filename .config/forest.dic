@@ -1,4 +1,4 @@
-304
+305
 ABI
 Algorand/M
 API's
@@ -208,6 +208,7 @@ pointer/SM
 PoSt
 precommit
 preloaded
+ProtoBuf
 pubsub
 QUIC
 R2
