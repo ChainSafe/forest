@@ -175,6 +175,8 @@ impl<'a> DiscoveryConfig<'a> {
             None
         };
 
+        let filter_peer_addresses = !std::env::var("LOTUS_P2P_DHT_NO_QUERY_FILTER").is_ok_and(|v| "1" == &v || "true".eq_ignore_ascii_case(&v));
+
         Ok(DiscoveryBehaviour {
             discovery: DerivedDiscoveryBehaviour {
                 kademlia: kademlia_opt.into(),
@@ -197,6 +199,7 @@ impl<'a> DiscoveryConfig<'a> {
             target_peer_count,
             custom_seed_peers: user_defined,
             pending_dial_opts: VecDeque::new(),
+            filter_peer_addresses,
         })
     }
 }
@@ -244,6 +247,8 @@ pub struct DiscoveryBehaviour {
     custom_seed_peers: Vec<(PeerId, Multiaddr)>,
     /// Options to configure dials to known peers.
     pending_dial_opts: VecDeque<DialOpts>,
+    /// Filter peer addresses
+    filter_peer_addresses: bool,
 }
 
 #[derive(Default)]
@@ -443,15 +448,20 @@ impl NetworkBehaviour for DiscoveryBehaviour {
                             if let identify::Event::Received { peer_id, info, .. } = ev {
                                 self.peer_info.entry(*peer_id).or_default().identify_info =
                                     Some(info.clone());
+                                let filter_peer_addresses = self.filter_peer_addresses;
                                 if let Some(kademlia) = self.discovery.kademlia.as_mut() {
                                     for address in &info.listen_addrs {
-                                        kademlia.add_address(peer_id, address.clone());
+                                        if !filter_peer_addresses || is_public_address(&address) {
+                                            kademlia.add_address(peer_id, address.clone());
+                                        }
                                     }
                                 }
                                 for address in &info.listen_addrs {
-                                    self.discovery
-                                        .kademlia_f3_sidecar
-                                        .add_address(peer_id, address.clone());
+                                    if !filter_peer_addresses || is_public_address(&address) {
+                                        self.discovery
+                                            .kademlia_f3_sidecar
+                                            .add_address(peer_id, address.clone());
+                                    }
                                 }
                             }
                         }
@@ -499,9 +509,12 @@ impl NetworkBehaviour for DiscoveryBehaviour {
                                 }
 
                                 // Add any discovered peers to Kademlia
+                                let filter_peer_addresses = self.filter_peer_addresses;
                                 for (peer_id, multiaddr) in list {
                                     if let Some(kad) = self.discovery.kademlia.as_mut() {
-                                        kad.add_address(peer_id, multiaddr.clone());
+                                        if !filter_peer_addresses || is_public_address(multiaddr) {
+                                            kad.add_address(peer_id, multiaddr.clone());
+                                        }
                                     }
                                 }
                             }
@@ -553,6 +566,14 @@ impl NetworkBehaviour for DiscoveryBehaviour {
 
         Poll::Pending
     }
+}
+
+fn is_public_address(addr: &Multiaddr) -> bool {
+    addr.iter().any(|p| match p {
+        Protocol::Ip4(ip) => Some(ip.to_ipv6_mapped()),
+        Protocol::Ip6(ip) => Some(ip),
+        _ => None,
+    }.is_some_and(|ip| matches!(ip.segments(), [0x2000, ..])))
 }
 
 // Note: The function is async because the sync API `hickory_resolver::Resolver` is a wrapper of
@@ -750,5 +771,11 @@ mod tests {
             _ => None,
         })
         .await;
+    }
+    
+    #[test]
+    fn test_public_ip() {
+        assert!(is_public_address(&str::parse("/ip6/2000:12::34:56").unwrap()));
+        assert!(!is_public_address(&str::parse("/ip4/127.0.0.1/tcp/1234").unwrap()));
     }
 }
