@@ -19,7 +19,7 @@ use crate::message_pool::{
 };
 use crate::prelude::*;
 use crate::shim::crypto::{Signature, SignatureType};
-use crate::shim::{address::Address, econ::TokenAmount};
+use crate::shim::{address::Address, econ::TokenAmount, state_tree::ActorState};
 use crate::utils::cache::SizeTrackingCache;
 use crate::utils::encoding::CBOR_GEN_MAX_LENGTH;
 use ahash::HashMap;
@@ -288,7 +288,14 @@ where
     /// Forest employs a sophisticated algorithm for selecting messages
     /// for inclusion from the pool, given the ticket quality of a miner.
     /// This method selects messages for including in a block.
-    pub fn select_messages(&self, ts: &Tipset, tq: f64) -> Result<Vec<SignedMessage>, Error> {
+    ///
+    /// `get_actor` must read a sender from the state after executing `ts`.
+    pub fn select_messages(
+        &self,
+        ts: &Tipset,
+        tq: f64,
+        get_actor: &dyn Fn(&Address) -> Result<ActorState, Error>,
+    ) -> Result<Vec<SignedMessage>, Error> {
         // Constrain it to a valid probability
         let tq = if tq.is_finite() {
             tq.clamp(0.0, 1.0)
@@ -302,9 +309,9 @@ where
         // performance. Otherwise we select message optimally based on effective
         // performance of chains.
         let mut msgs = if tq > 0.84 {
-            self.select_messages_greedy(&cur_ts, ts)
+            self.select_messages_greedy(&cur_ts, ts, get_actor)
         } else {
-            self.select_messages_optimal(&cur_ts, ts, tq)
+            self.select_messages_optimal(&cur_ts, ts, tq, get_actor)
         }?;
 
         if msgs.len() > MAX_BLOCK_MSGS {
@@ -322,11 +329,12 @@ where
         &self,
         cur_ts: &Tipset,
         ts: &Tipset,
+        get_actor: &dyn Fn(&Address) -> Result<ActorState, Error>,
     ) -> Result<SelectedMessages, Error> {
         let base_fee = self.api.chain_compute_base_fee(ts)?;
 
         // 0. Load messages from the target tipset; if it is the same as the current
-        // tipset in    the mpool, then this is just the pending messages
+        // tipset in the message pool, then this returns the pending messages
         let mut pending = self.get_pending_messages(cur_ts, ts)?;
 
         if pending.is_empty() {
@@ -334,7 +342,8 @@ where
         }
 
         // 0b. Select all priority messages that fit in the block
-        let selected_msgs = self.select_priority_messages(&mut pending, &base_fee, ts)?;
+        let selected_msgs =
+            self.select_priority_messages(&mut pending, &base_fee, ts, get_actor)?;
 
         // check if block has been filled
         if selected_msgs.gas_limit < MIN_GAS || selected_msgs.len() >= BLOCK_MESSAGE_LIMIT {
@@ -346,7 +355,7 @@ where
         let mut chains = Chains::new();
         for (actor, mset) in pending.into_iter() {
             create_message_chains(
-                self.api.as_ref(),
+                get_actor,
                 &actor,
                 &mset,
                 &base_fee,
@@ -370,6 +379,7 @@ where
         cur_ts: &Tipset,
         target_tipset: &Tipset,
         ticket_quality: f64,
+        get_actor: &dyn Fn(&Address) -> Result<ActorState, Error>,
     ) -> Result<SelectedMessages, Error> {
         let base_fee = self.api.chain_compute_base_fee(target_tipset)?;
 
@@ -383,7 +393,7 @@ where
 
         // 0b. Select all priority messages that fit in the block
         let mut selected_msgs =
-            self.select_priority_messages(&mut pending, &base_fee, target_tipset)?;
+            self.select_priority_messages(&mut pending, &base_fee, target_tipset, get_actor)?;
 
         // check if block has been filled
         if selected_msgs.gas_limit < MIN_GAS || selected_msgs.len() >= BLOCK_MESSAGE_LIMIT {
@@ -395,7 +405,7 @@ where
         let mut chains = Chains::new();
         for (actor, mset) in pending.into_iter() {
             create_message_chains(
-                self.api.as_ref(),
+                get_actor,
                 &actor,
                 &mset,
                 &base_fee,
@@ -673,6 +683,7 @@ where
         pending: &mut Pending,
         base_fee: &TokenAmount,
         ts: &Tipset,
+        get_actor: &dyn Fn(&Address) -> Result<ActorState, Error>,
     ) -> Result<SelectedMessages, Error> {
         let result = Vec::with_capacity(self.config.size_limit_low() as usize);
         let gas_limit = crate::shim::econ::BLOCK_GAS_LIMIT;
@@ -686,7 +697,7 @@ where
             if let Some(mset) = pending.remove(actor) {
                 // create chains for the priority actor
                 create_message_chains(
-                    self.api.as_ref(),
+                    get_actor,
                     actor,
                     &mset,
                     base_fee,
@@ -893,6 +904,15 @@ mod test_selection {
         ts
     }
 
+    /// Selects messages on `ts`, reading senders from the test provider's state after `ts`.
+    fn select(
+        mpool: &MessagePool<TestApi>,
+        ts: &Tipset,
+        tq: f64,
+    ) -> Result<Vec<SignedMessage>, Error> {
+        mpool.select_messages(ts, tq, &|a| mpool.api.get_actor_after(a, ts))
+    }
+
     #[tokio::test]
     async fn select_messages_tolerates_out_of_range_ticket_quality() {
         let mut joinset = JoinSet::new();
@@ -931,8 +951,7 @@ mod test_selection {
             f64::INFINITY,
             f64::NEG_INFINITY,
         ] {
-            mpool
-                .select_messages(&ts, tq)
+            select(&mpool, &ts, tq)
                 .unwrap_or_else(|e| panic!("select_messages failed for tq={tq}: {e}"));
         }
     }
@@ -971,7 +990,7 @@ mod test_selection {
             mpool.add(m).await.unwrap();
         }
 
-        let msgs = mpool.select_messages(&ts, 1.0).unwrap();
+        let msgs = select(&mpool, &ts, 1.0).unwrap();
 
         assert_eq!(msgs.len(), 20, "Expected 20 messages, got {}", msgs.len());
 
@@ -1050,7 +1069,7 @@ mod test_selection {
         // messages first first we need to update the nonce on the api
         mpool.api.set_state_sequence(&a1, 10);
         mpool.api.set_state_sequence(&a2, 10);
-        let msgs = mpool.select_messages(&ts3, 1.0).unwrap();
+        let msgs = select(&mpool, &ts3, 1.0).unwrap();
 
         assert_eq!(
             msgs.len(),
@@ -1145,7 +1164,7 @@ mod test_selection {
         let mut rx = mpool.pending.subscriber().subscribe();
 
         // Select against the non-current tipset.
-        let _ = mpool.select_messages(&ts2, 1.0).unwrap();
+        let _ = select(&mpool, &ts2, 1.0).unwrap();
 
         let after = mpool.pending.snapshot();
         assert!(
@@ -1214,7 +1233,7 @@ mod test_selection {
             mpool.add(m).await.unwrap();
         }
 
-        let msgs = mpool.select_messages(&ts, 1.0).unwrap();
+        let msgs = select(&mpool, &ts, 1.0).unwrap();
 
         let expected = crate::shim::econ::BLOCK_GAS_LIMIT as i64 / TEST_GAS_LIMIT;
         assert_eq!(msgs.len(), expected as usize);
@@ -1241,7 +1260,7 @@ mod test_selection {
             mpool.add(msg).await.unwrap();
         }
 
-        let msgs = mpool.select_messages(&ts, 1.0).unwrap();
+        let msgs = select(&mpool, &ts, 1.0).unwrap();
         assert_eq!(
             msgs.len(),
             CBOR_GEN_MAX_LENGTH,
@@ -1298,7 +1317,7 @@ mod test_selection {
             );
             mpool.add(msg).await.unwrap();
         }
-        let msgs = mpool.select_messages(&ts, 1.0).unwrap();
+        let msgs = select(&mpool, &ts, 1.0).unwrap();
         // check that the gas limit is not exceeded
         let m_gas_limit = msgs.iter().map(|m| m.gas_limit()).sum::<u64>();
         assert!(
@@ -1396,7 +1415,7 @@ mod test_selection {
         );
         mpool.add(msg).await.unwrap();
 
-        let msgs = mpool.select_messages(&ts, 1.0).unwrap();
+        let msgs = select(&mpool, &ts, 1.0).unwrap();
         // check that the gas limit is not exceeded
         let m_gas_limit = msgs.iter().map(|m| m.gas_limit()).sum::<u64>();
         assert!(
@@ -1469,7 +1488,7 @@ mod test_selection {
             mpool.add(m).await.unwrap();
         }
 
-        let msgs = mpool.select_messages(&ts, 1.0).unwrap();
+        let msgs = select(&mpool, &ts, 1.0).unwrap();
 
         assert_eq!(msgs.len(), 20);
 
@@ -1532,7 +1551,7 @@ mod test_selection {
             mpool.add(m).await.unwrap();
         }
 
-        let msgs = mpool.select_messages(&ts, 0.25).unwrap();
+        let msgs = select(&mpool, &ts, 0.25).unwrap();
 
         let expected_msgs = crate::shim::econ::BLOCK_GAS_LIMIT as i64 / TEST_GAS_LIMIT;
 
@@ -1593,7 +1612,7 @@ mod test_selection {
             mpool.add(m).await.unwrap();
         }
 
-        let msgs = mpool.select_messages(&ts, 0.1).unwrap();
+        let msgs = select(&mpool, &ts, 0.1).unwrap();
 
         let expected_msgs = crate::shim::econ::BLOCK_GAS_LIMIT as i64 / TEST_GAS_LIMIT;
         assert_eq!(
@@ -1684,7 +1703,7 @@ mod test_selection {
             }
         }
 
-        let msgs = mpool.select_messages(&ts, 0.1).unwrap();
+        let msgs = select(&mpool, &ts, 0.1).unwrap();
         let expected_msgs = crate::shim::econ::BLOCK_GAS_LIMIT as i64 / TEST_GAS_LIMIT;
 
         assert_eq!(
