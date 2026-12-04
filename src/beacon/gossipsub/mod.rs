@@ -20,7 +20,7 @@
 //!
 //! [`DrandGossip`] checks each round in this order:
 //!
-//! 1. A payload that cannot be decoded is rejected.
+//! 1. A payload that cannot be decoded is ignored.
 //! 2. A round that no block can carry is ignored. Filecoin draws one round per epoch. With 30
 //!    second epochs and a `quicknet` round every 3 seconds, only one round in ten is needed.
 //! 3. A round the beacon already holds is ignored: another peer or an HTTP fetch brought it first.
@@ -37,7 +37,7 @@ use std::sync::Arc;
 
 use libp2p::{
     PeerId,
-    gossipsub::{MessageAcceptance, MessageId},
+    gossipsub::{MessageAcceptance, MessageId, TopicHash},
 };
 use quick_protobuf::{BytesReader, MessageRead as _};
 use tracing::debug;
@@ -65,10 +65,21 @@ impl ValidationStatus {
     fn acceptance(self) -> MessageAcceptance {
         match self {
             Self::Verified => MessageAcceptance::Accept,
-            Self::InvalidSignature | Self::Malformed => MessageAcceptance::Reject,
-            Self::OffEpoch | Self::Stale | Self::Duplicate => MessageAcceptance::Ignore,
+            Self::InvalidSignature => MessageAcceptance::Reject,
+            Self::Malformed | Self::OffEpoch | Self::Stale | Self::Duplicate => {
+                MessageAcceptance::Ignore
+            }
         }
     }
+}
+
+/// Returns the `gossipsub` topic of the schedule's unchained beacon, or `None` if it has none.
+pub fn drand_topic(schedule: &BeaconSchedule) -> Option<TopicHash> {
+    let beacon = schedule.unchained_beacon()?;
+    Some(TopicHash::from_raw(format!(
+        "{PUBSUB_DRAND_STR}/{}",
+        beacon.chain_hash()
+    )))
 }
 
 /// A message from the `drand` topic.
@@ -78,8 +89,8 @@ pub struct DrandGossipMessage {
     pub(crate) data: Vec<u8>,
 }
 
-/// Verifies the rounds gossiped on the unchained beacon's topic. Only malformed payloads and bad
-/// signatures are rejected; anything else unverified is ignored.
+/// Verifies the rounds gossiped on the unchained beacon's topic. Only rounds with a bad signature
+/// are rejected; anything else unverified is ignored.
 pub struct DrandGossip {
     schedule: Arc<BeaconSchedule>,
     /// Highest accepted round; older ones are dropped
@@ -156,7 +167,7 @@ impl DrandGossip {
                 Ok(false) => ValidationStatus::InvalidSignature,
                 Err(e) => {
                     debug!(round, %source, "drand entry could not be verified: {e:#}");
-                    ValidationStatus::Malformed
+                    ValidationStatus::InvalidSignature
                 }
             };
         debug!(round, %source, ?status, "checked drand entry from gossipsub");
@@ -259,8 +270,8 @@ mod tests {
     #[rstest::rstest]
     #[case::undecodable(|_: &FakeDrandSigner| vec![0xff, 0xff, 0xff], ValidationStatus::Malformed)]
     #[case::round_zero(|d: &FakeDrandSigner| FakeDrandSigner::encode_raw(0, d.entry(1).signature()), ValidationStatus::OffEpoch)]
-    #[case::empty_signature(|_: &FakeDrandSigner| FakeDrandSigner::encode_raw(EPOCH_ROUND, &[]), ValidationStatus::Malformed)]
-    #[case::wrong_length_signature(|_: &FakeDrandSigner| FakeDrandSigner::encode_raw(EPOCH_ROUND, &[1, 2, 3]), ValidationStatus::Malformed)]
+    #[case::empty_signature(|_: &FakeDrandSigner| FakeDrandSigner::encode_raw(EPOCH_ROUND, &[]), ValidationStatus::InvalidSignature)]
+    #[case::wrong_length_signature(|_: &FakeDrandSigner| FakeDrandSigner::encode_raw(EPOCH_ROUND, &[1, 2, 3]), ValidationStatus::InvalidSignature)]
     // An epoch round with the next round's signature.
     #[case::forged_signature(
         |d: &FakeDrandSigner| FakeDrandSigner::encode_raw(EPOCH_ROUND, d.entry(EPOCH_ROUND + 1).signature()),
