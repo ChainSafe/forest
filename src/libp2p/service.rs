@@ -16,7 +16,7 @@ use anyhow::Context as _;
 use flume::Sender;
 use futures::{select, stream::StreamExt as _};
 pub use libp2p::gossipsub::{IdentTopic, Topic};
-use libp2p::gossipsub::{MessageAcceptance, MessageId, TopicHash};
+use libp2p::gossipsub::{MessageAcceptance, MessageId};
 use libp2p::{
     PeerId, Swarm, SwarmBuilder,
     autonat::NatStatus,
@@ -38,9 +38,12 @@ use super::{
     ForestBehaviour, ForestBehaviourEvent, Libp2pConfig,
     chain_exchange::{ChainExchangeRequest, ChainExchangeResponse, make_chain_exchange_response},
     connection_manager::{ConnectionManager, PeerValue},
-    discovery::{DerivedDiscoveryBehaviourEvent, PeerInfo},
+    discovery::{DerivedDiscoveryBehaviourEvent, PeerInfo, resolve_relays},
 };
-use crate::beacon::gossipsub::DrandGossipMessage;
+use crate::beacon::{
+    BeaconSchedule,
+    gossipsub::{DrandGossipMessage, drand_topic},
+};
 use crate::libp2p::{
     PeerManager, PeerOperation,
     chain_exchange::ChainExchangeBehaviour,
@@ -185,11 +188,13 @@ pub enum NetRPCMethods {
     AutoNATStatus(flume::Sender<NatStatus>),
 }
 
-/// The `drand` topic the service subscribed to and the queue its rounds are handed over on.
+/// The `drand` topic the service subscribed to, the queue its rounds are handed over on, and
+/// the relays publishing them.
 pub(in crate::libp2p) struct DrandGossipQueue {
     pub(in crate::libp2p) topic: String,
     pub(in crate::libp2p) sender: Sender<DrandGossipMessage>,
     pub(in crate::libp2p) receiver: flume::Receiver<DrandGossipMessage>,
+    pub(in crate::libp2p) relays: HashMap<PeerId, Multiaddr>,
 }
 
 /// The `Libp2pService` listens to events from the libp2p swarm.
@@ -216,9 +221,14 @@ impl Libp2pService {
         net_keypair: Keypair,
         network_name: GenesisNetworkName,
         genesis_cid: Cid,
-        drand_topic: Option<TopicHash>,
+        beacon_schedule: &BeaconSchedule,
     ) -> anyhow::Result<Self> {
-        let drand_topic = drand_topic.map(|topic| IdentTopic::new(topic.into_string()));
+        let drand_beacon = beacon_schedule.unchained_beacon();
+        let drand_topic =
+            drand_beacon.map(|beacon| IdentTopic::new(drand_topic(beacon).into_string()));
+        let drand_relays = drand_beacon
+            .map(|beacon| beacon.relays())
+            .unwrap_or_default();
         let behaviour = ForestBehaviour::new(
             &net_keypair,
             &config,
@@ -256,14 +266,18 @@ impl Libp2pService {
 
         let (network_sender_in, network_receiver_in) = flume::unbounded();
         let (network_sender_out, network_receiver_out) = flume::unbounded();
-        let drand_gossip = drand_topic.map(|topic| {
-            let (sender, receiver) = flume::bounded(16);
-            DrandGossipQueue {
-                topic: topic.to_string(),
-                sender,
-                receiver,
+        let drand_gossip = match drand_topic {
+            Some(topic) => {
+                let (sender, receiver) = flume::bounded(16);
+                Some(DrandGossipQueue {
+                    topic: topic.to_string(),
+                    sender,
+                    receiver,
+                    relays: resolve_relays(drand_relays).await,
+                })
             }
-        });
+            None => None,
+        };
 
         // Hint at the multihash which has to go in the `/p2p/<multihash>` part of the
         // peer's multiaddress. Useful if others want to use this node to bootstrap
@@ -325,6 +339,15 @@ impl Libp2pService {
         // Bootstrap with Kademlia
         if let Err(e) = self.swarm.behaviour_mut().bootstrap() {
             warn!("Failed to bootstrap with Kademlia: {e:#}");
+        }
+
+        // Drand relays never send hello, so the hello timeout would close each connection after 30s,
+        // protecting them prevents that, and also keeps them out of pruning and bans
+        if let Some(drand) = &self.drand_gossip {
+            for peer in drand.relays.keys() {
+                self.peer_manager.protect_peer_internally(*peer);
+            }
+            dial_peers_if_needed(&mut self.swarm, &drand.relays, "drand relay");
         }
 
         let bitswap_request_manager = self.swarm.behaviour().bitswap.request_manager();
@@ -432,7 +455,10 @@ impl Libp2pService {
                     }
                 },
                 _ = bootstrap_peer_dialer_interval_stream.next() => {
-                    dial_to_bootstrap_peers_if_needed(swarm_stream.get_mut(), &self.bootstrap_peers);
+                    dial_peers_if_needed(swarm_stream.get_mut(), &self.bootstrap_peers, "bootstrap");
+                    if let Some(drand) = &self.drand_gossip {
+                        dial_peers_if_needed(swarm_stream.get_mut(), &drand.relays, "drand relay");
+                    }
                 }
             };
         }
@@ -462,13 +488,14 @@ impl Libp2pService {
     }
 }
 
-fn dial_to_bootstrap_peers_if_needed(
+fn dial_peers_if_needed(
     swarm: &mut Swarm<ForestBehaviour>,
-    bootstrap_peers: &HashMap<PeerId, Multiaddr>,
+    peers: &HashMap<PeerId, Multiaddr>,
+    kind: &str,
 ) {
-    for (peer, ma) in bootstrap_peers {
+    for (peer, ma) in peers {
         if !swarm.behaviour().peers().contains(peer) {
-            info!("Re-dialing to bootstrap peer at {ma}");
+            info!("Dialing {kind} peer at {ma}");
             if let Err(e) = swarm.dial(ma.clone()) {
                 warn!("{e}");
             }
@@ -694,15 +721,23 @@ async fn handle_discovery_event(
     discovery_out: DiscoveryEvent,
     network_sender_out: &Sender<NetworkEvent>,
     peer_manager: &PeerManager,
+    drand_gossip: Option<&DrandGossipQueue>,
 ) {
+    // `drand` relays are not Filecoin peers: no hello, no chain sync, no protocol bans.
+    let is_drand_relay =
+        |peer: &PeerId| drand_gossip.is_some_and(|drand| drand.relays.contains_key(peer));
     match discovery_out {
         DiscoveryEvent::PeerConnected(peer_id) => {
             trace!("Peer connected, {peer_id}");
-            emit_event(network_sender_out, NetworkEvent::PeerConnected(peer_id)).await;
+            if !is_drand_relay(&peer_id) {
+                emit_event(network_sender_out, NetworkEvent::PeerConnected(peer_id)).await;
+            }
         }
         DiscoveryEvent::PeerDisconnected(peer_id) => {
             trace!("Peer disconnected, {peer_id}");
-            emit_event(network_sender_out, NetworkEvent::PeerDisconnected(peer_id)).await;
+            if !is_drand_relay(&peer_id) {
+                emit_event(network_sender_out, NetworkEvent::PeerDisconnected(peer_id)).await;
+            }
         }
         DiscoveryEvent::Discovery(discovery_event) => match &*discovery_event {
             DerivedDiscoveryBehaviourEvent::Identify(identify::Event::Received {
@@ -710,6 +745,10 @@ async fn handle_discovery_event(
                 info,
                 ..
             }) => {
+                // Relays only speak gossipsub, so the Filecoin protocol checks don't apply.
+                if is_drand_relay(peer_id) {
+                    return;
+                }
                 let protocols = HashSet::from_iter(info.protocols.iter().map(|p| p.to_string()));
                 if !protocols.contains(super::hello::HELLO_PROTOCOL_NAME) {
                     peer_manager
@@ -1048,6 +1087,7 @@ async fn handle_forest_behaviour_event(
                 discovery_out,
                 network_sender_out,
                 peer_manager,
+                drand_gossip,
             )
             .await
         }

@@ -110,6 +110,7 @@ async fn filecoin_gossip_verdicts(
         topic: format!("{PUBSUB_DRAND_STR}/subscribed-chain"),
         sender,
         receiver,
+        relays: Default::default(),
     };
 
     let GossipVerdict {

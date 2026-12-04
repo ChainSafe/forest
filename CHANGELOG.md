@@ -33,6 +33,8 @@
 
 - [#7885](https://github.com/ChainSafe/forest/issues/7885): Added the `--skip-enriched` daemon flag to skip downloading the enriched snapshots when importing a snapshot from a URL.
 
+- [#7414](https://github.com/ChainSafe/forest/issues/7414): Forest now receives Drand beacon entries over `gossipsub` and falls back to HTTP only on a cache miss.
+
 ### Changed
 
 - [#7887](https://github.com/ChainSafe/forest/issues/7887): `forest-cli sync status` and the `forest-tool api compare` report print timestamps in RFC 3339 with a `Z` suffix.

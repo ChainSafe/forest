@@ -49,6 +49,7 @@ pub fn new_beacon_mainnet() -> DrandBeacon {
                 ),
             },
             network_type: DrandNetwork::Mainnet,
+            relays: vec![],
             register_metrics: false,
         },
     )
@@ -62,6 +63,7 @@ pub fn new_beacon_quicknet() -> DrandBeacon {
             servers: vec![FAKE_DRAND.url().clone()],
             chain_info: QUICKNET_CHAIN_INFO,
             network_type: DrandNetwork::Quicknet,
+            relays: vec![],
             register_metrics: false,
         },
     )
@@ -188,18 +190,20 @@ fn max_beacon_round_for_epoch_mainnet(
 }
 
 #[test]
-fn quicknet_has_one_epoch_round_in_ten() {
+fn quicknet_epoch_rounds_are_the_rounds_of_epochs() {
     let beacon = new_beacon_quicknet();
-    let epoch_rounds = (30_663_000..30_663_100)
+    let rounds = (30_663_000..30_663_100)
         .filter(|round| beacon.is_epoch_round(*round))
         .collect_vec();
-    assert_eq!(epoch_rounds.len(), 10);
-    assert!(
-        epoch_rounds
-            .iter()
-            .tuple_windows()
-            .all(|(a, b)| b - a == 10)
-    );
+    // Epoch 6_216_200 draws round 30_663_002; the next nine epochs draw every tenth round after it.
+    let expected = (6_216_200..6_216_210)
+        .map(|epoch| {
+            beacon
+                .max_beacon_round_for_epoch(NetworkVersion::V16, epoch)
+                .unwrap()
+        })
+        .collect_vec();
+    assert_eq!(rounds, expected);
 }
 
 #[rstest]
