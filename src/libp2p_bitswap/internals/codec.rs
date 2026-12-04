@@ -149,44 +149,46 @@ mod tests {
             .await
     }
 
-    /// Each set of bytes was produced by `boxo` used by Lotus
+    /// The valid frames were produced by `boxo` (the protobuf lib Lotus uses); the malformed one must not decode.
     #[rstest]
     // AddEntry(cid, 1, pb.Message_Wantlist_Have, true)
     #[case::have_request(
-        vec![BitswapMessage::Request(BitswapRequest::new_have(cid(b"forest")).send_dont_have(true))],
+        Some(vec![BitswapMessage::Request(BitswapRequest::new_have(cid(b"forest")).send_dont_have(true))]),
         &[0x16, 0x0a, 0x14, 0x0a, 0x12, 0x0a, 0x0a, 0x01, 0x55, 0x00, 0x06, 0x66, 0x6f, 0x72, 0x65, 0x73, 0x74, 0x10, 0x01, 0x20, 0x01, 0x28, 0x01],
     )]
     // Cancel(cid)
     #[case::cancel(
-        vec![BitswapMessage::Request(BitswapRequest::new_cancel(cid(b"forest")))],
+        Some(vec![BitswapMessage::Request(BitswapRequest::new_cancel(cid(b"forest")))]),
         &[0x12, 0x0a, 0x10, 0x0a, 0x0e, 0x0a, 0x0a, 0x01, 0x55, 0x00, 0x06, 0x66, 0x6f, 0x72, 0x65, 0x73, 0x74, 0x18, 0x01],
     )]
     // AddDontHave(cid)
     #[case::dont_have(
-        vec![BitswapMessage::Response(cid(b"forest"), BitswapResponse::Have(false))],
+        Some(vec![BitswapMessage::Response(cid(b"forest"), BitswapResponse::Have(false))]),
         &[0x12, 0x0a, 0x00, 0x22, 0x0e, 0x0a, 0x0a, 0x01, 0x55, 0x00, 0x06, 0x66, 0x6f, 0x72, 0x65, 0x73, 0x74, 0x10, 0x01],
     )]
     // AddBlock(blocks.NewBlockWithCid([]byte("forest"), cid))
     #[case::block(
-        vec![BitswapMessage::Response(cid(b"forest"), BitswapResponse::Block(b"forest".to_vec()))],
+        Some(vec![BitswapMessage::Response(cid(b"forest"), BitswapResponse::Block(b"forest".to_vec()))]),
         &[0x12, 0x0a, 0x00, 0x1a, 0x0e, 0x0a, 0x04, 0x01, 0x55, 0x00, 0x06, 0x12, 0x06, 0x66, 0x6f, 0x72, 0x65, 0x73, 0x74],
     )]
     // AddEntry(forest, 1, pb.Message_Wantlist_Have, true); AddEntry(lotus, 1, pb.Message_Wantlist_Block, false)
     // AddBlock(blocks.NewBlockWithCid([]byte("forest"), forest)); AddDontHave(lotus)
     #[case::multi_entry(
-        vec![
+        Some(vec![
             BitswapMessage::Request(BitswapRequest::new_block(cid(b"lotus"))),
             BitswapMessage::Request(BitswapRequest::new_have(cid(b"forest")).send_dont_have(true)),
             BitswapMessage::Response(cid(b"forest"), BitswapResponse::Block(b"forest".to_vec())),
             BitswapMessage::Response(cid(b"lotus"), BitswapResponse::Have(false)),
-        ],
+        ]),
         &[0x44, 0x0a, 0x23, 0x0a, 0x0d, 0x0a, 0x09, 0x01, 0x55, 0x00, 0x05, 0x6c, 0x6f, 0x74, 0x75, 0x73, 0x10, 0x01, 0x0a, 0x12, 0x0a, 0x0a, 0x01, 0x55, 0x00, 0x06, 0x66, 0x6f, 0x72, 0x65, 0x73, 0x74, 0x10, 0x01, 0x20, 0x01, 0x28, 0x01, 0x1a, 0x0e, 0x0a, 0x04, 0x01, 0x55, 0x00, 0x06, 0x12, 0x06, 0x66, 0x6f, 0x72, 0x65, 0x73, 0x74, 0x22, 0x0d, 0x0a, 0x09, 0x01, 0x55, 0x00, 0x05, 0x6c, 0x6f, 0x74, 0x75, 0x73, 0x10, 0x01],
     )]
+    // Well-formed protobuf, but the single wantlist entry's `block` (0xFF) is not a valid CID.
+    #[case::invalid_cid(None, &[0x07, 0x0a, 0x05, 0x0a, 0x03, 0x0a, 0x01, 0xff])]
     #[tokio::test]
     async fn decodes_lotus_frames(
-        #[case] expected: Vec<BitswapMessage>,
-        #[case] lotus_bytes: &[u8],
+        #[case] expected: Option<Vec<BitswapMessage>>,
+        #[case] frame: &[u8],
     ) {
-        assert_eq!(read(lotus_bytes).await.unwrap().into_vec(), expected);
+        assert_eq!(read(frame).await.ok().map(|m| m.into_vec()), expected);
     }
 }
