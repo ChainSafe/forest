@@ -392,7 +392,7 @@ mod tests {
     use crate::chain::{ChainStore, persist_objects};
     use crate::chain_sync::TipsetValidator;
     use crate::db::{DbImpl, MemoryDB};
-    use crate::key_management::{generate_key, sign_message};
+    use crate::key_management::{generate_key, sign, sign_message};
     use crate::networks::ChainConfig;
     use crate::rpc::RPCState;
     use crate::rpc::test_utils::chain_store;
@@ -708,6 +708,93 @@ mod tests {
             "the pool must still be on the base"
         );
         assert_eq!(selected, vec![pending]);
+    }
+
+    /// The base tipset includes a nonce-5 message from the sender's ID address, and the pool, still
+    /// on the base's parent, holds the sender's own nonce-5 message under its key address.
+    /// Selection continues the sender from the state after executing the base, as Lotus's
+    /// `GetActorAfter` does, so it skips the pool's nonce-5 message and selects the nonce-6 one.
+    #[tokio::test]
+    async fn select_skips_a_nonce_the_base_tipset_used() {
+        let db = DbImpl::from(Arc::new(MemoryDB::default()));
+        let sender = generate_key(SignatureType::Secp256k1).unwrap();
+        let (_, sender_id) = resolving_state_tree(&db, sender.address);
+        let state_at_nonce = |sequence| {
+            let (mut tree, id) = resolving_state_tree(&db, sender.address);
+            let actor = ActorState::new(
+                account_actor_code(),
+                Cid::default(),
+                TokenAmount::from_whole(1),
+                sequence,
+                None,
+            );
+            tree.set_actor(&id, actor).unwrap();
+            tree.flush().unwrap()
+        };
+        let signed = |from, sequence| {
+            let message = Message::builder()
+                .from(from)
+                .to(Address::new_id(101))
+                .sequence(sequence)
+                .gas_limit(1_000_000)
+                .gas_fee_cap(TokenAmount::from_atto(1_000))
+                .build();
+            let digest = message.cid().to_bytes();
+            let signature = sign(
+                SignatureType::Secp256k1,
+                sender.key_info.private_key(),
+                &digest,
+            )
+            .unwrap();
+            SignedMessage::new_unchecked(message, signature)
+        };
+        let in_base = signed(sender_id, 5);
+        let stale = signed(sender.address, 5);
+        let next = signed(sender.address, 6);
+
+        // The sender's nonce is 4 before the pool's tipset, 5 before the base, and 6 in the state
+        // the base's child records.
+        let c4u = Chain4U::with_blockstore(db.shallow_clone());
+        chain4u! {
+            in c4u;
+            [genesis = HeaderBuilder::new().with_timestamp(7777)]
+            -> mpool_ts @ [_mpool_header = HeaderBuilder::new()
+                .with_state_root(state_at_nonce(4))
+                .with_messages(secp_messages_root(&db, &[signed(sender.address, 4)]))]
+            -> base @ [_base_header = HeaderBuilder::new()
+                .with_state_root(state_at_nonce(5))
+                .with_messages(secp_messages_root(&db, &[in_base]))]
+            -> child @ [_child_header = HeaderBuilder::new().with_state_root(state_at_nonce(6))]
+        };
+        let cs = ChainStore::new(
+            db,
+            Arc::new(ChainConfig::default()),
+            CachingBlockHeader::new(genesis.clone()),
+        )
+        .unwrap();
+        let ctx = ctx_on(cs, mpool_ts);
+        ctx.mpool.add(stale).await.unwrap();
+        ctx.mpool.add(next.clone()).await.unwrap();
+        // The base's state is read from its child only while the child is on the head's chain;
+        // the pool's task applies this head change only once the test yields.
+        ctx.chain_store()
+            .set_heaviest_tipset(child.clone())
+            .unwrap();
+
+        let selected = MpoolSelect::handle(
+            ctx.clone(),
+            (ApiTipsetKey(Some(base.key().clone())), 1.0),
+            &Default::default(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            &ctx.mpool.current_tipset(),
+            mpool_ts,
+            "the pool must still lag the base"
+        );
+        // From nonce 4 a gap leaves nothing, from 5 `stale` and `next`, from 6 only `next`.
+        assert_eq!(selected, vec![next]);
     }
 
     /// Persists `secp` and returns the messages root of a block that holds them.
