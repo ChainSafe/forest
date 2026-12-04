@@ -116,7 +116,7 @@ where
     let mut chains = Chains::new();
     for (actor, mset) in pending.iter() {
         create_message_chains(
-            api,
+            &|a| api.get_actor_after(a, base),
             actor,
             mset,
             &base_fee_lower_bound,
