@@ -172,7 +172,7 @@ pub mod tests {
 
         let mut chains = Chains::new();
         create_message_chains(
-            &api,
+            &|a| api.get_actor_after(a, &ts),
             &from,
             &HashMap::from_iter([(0, msg)]),
             &TokenAmount::zero(),
@@ -544,6 +544,7 @@ pub mod tests {
 
         let a = mock_block(1, 1);
         let ts = Tipset::from(a);
+        let get_actor = |a: &Address| tma.get_actor_after(a, &ts);
         let chain_config = ChainConfig::default();
 
         // --- Test Chain Aggregations ---
@@ -559,7 +560,7 @@ pub mod tests {
 
         let mut chains = Chains::new();
         create_message_chains(
-            &tma,
+            &get_actor,
             &a1,
             &mset,
             &TokenAmount::zero(),
@@ -596,7 +597,7 @@ pub mod tests {
         }
         let mut chains = Chains::new();
         create_message_chains(
-            &tma,
+            &get_actor,
             &a1,
             &mset,
             &TokenAmount::zero(),
@@ -640,7 +641,7 @@ pub mod tests {
         }
         let mut chains = Chains::new();
         create_message_chains(
-            &tma,
+            &get_actor,
             &a1,
             &mset,
             &TokenAmount::zero(),
@@ -688,7 +689,7 @@ pub mod tests {
 
         let mut chains = Chains::new();
         create_message_chains(
-            &tma,
+            &get_actor,
             &a1,
             &mset,
             &TokenAmount::zero(),
@@ -737,7 +738,7 @@ pub mod tests {
 
         let mut chains = Chains::new();
         create_message_chains(
-            &tma,
+            &get_actor,
             &a1,
             &mset,
             &TokenAmount::zero(),
@@ -774,7 +775,7 @@ pub mod tests {
         }
         let mut chains = Chains::new();
         create_message_chains(
-            &tma,
+            &get_actor,
             &a1,
             &mset,
             &TokenAmount::zero(),
@@ -816,7 +817,7 @@ pub mod tests {
         }
         let mut chains = Chains::new();
         create_message_chains(
-            &tma,
+            &get_actor,
             &a1,
             &mset,
             &TokenAmount::zero(),
@@ -848,7 +849,7 @@ pub mod tests {
         }
         let mut chains = Chains::new();
         create_message_chains(
-            &tma,
+            &get_actor,
             &a1,
             &mset,
             &TokenAmount::zero(),
