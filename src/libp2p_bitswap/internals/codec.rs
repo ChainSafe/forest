@@ -149,7 +149,7 @@ mod tests {
             .await
     }
 
-    /// The valid frames were produced by `boxo` (the protobuf lib Lotus uses); the malformed one must not decode.
+    /// The valid frames were produced by `boxo` (the ProtoBuf lib Lotus uses); the malformed one must not decode.
     #[rstest]
     // AddEntry(cid, 1, pb.Message_Wantlist_Have, true)
     #[case::have_request(
