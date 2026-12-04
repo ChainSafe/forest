@@ -384,13 +384,21 @@ impl RpcMethod<2> for MpoolPushMessage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::blocks::{Block, CachingBlockHeader, FullTipset, RawBlockHeader, Tipset};
-    use crate::chain::ChainStore;
+    use crate::blocks::{
+        Block, CachingBlockHeader, Chain4U, FullTipset, HeaderBuilder, RawBlockHeader, Tipset,
+        chain4u,
+    };
+    use crate::chain::{ChainStore, persist_objects};
     use crate::chain_sync::TipsetValidator;
+    use crate::db::{DbImpl, MemoryDB};
+    use crate::key_management::{generate_key, sign_message};
+    use crate::networks::ChainConfig;
     use crate::rpc::RPCState;
     use crate::rpc::test_utils::chain_store;
-    use crate::shim::crypto::{SECP_SIG_LEN, Signature};
-    use crate::test_utils::dummy_ticket;
+    use crate::shim::crypto::{SECP_SIG_LEN, Signature, SignatureType};
+    use crate::shim::econ::TokenAmount;
+    use crate::shim::state_tree::ActorState;
+    use crate::test_utils::{account_actor_code, dummy_ticket, resolving_state_tree};
     use fvm_ipld_blockstore::Blockstore;
     use uuid::Uuid;
 
@@ -619,6 +627,93 @@ mod tests {
 
         let ctx = ctx_on(cs, &mpool_ts);
         assert_eq!(pending_at(ctx, &fork_ts).await, vec![only_in_fork]);
+    }
+
+    /// Selection continues each sender from the state after executing the base tipset, as Lotus's
+    /// `GetActorAfter` does, not from the base tipset's parent state. Tipsets 1-2 hold the
+    /// sender's nonce 0-1 messages, the base holds nonce 2, and the base's child records the state
+    /// after executing it.
+    #[tokio::test]
+    async fn selects_against_the_executed_state_of_the_base_tipset() {
+        let db = DbImpl::from(Arc::new(MemoryDB::default()));
+        let sender = generate_key(SignatureType::Secp256k1).unwrap();
+        let signed = |sequence| {
+            let message = Message::builder()
+                .from(sender.address)
+                .to(Address::new_id(101))
+                .sequence(sequence)
+                .gas_limit(1_000_000)
+                .gas_fee_cap(TokenAmount::from_atto(1_000))
+                .build();
+            sign_message(&sender, &message, 0).unwrap()
+        };
+        let state_at_nonce = |sequence| {
+            let (mut tree, id) = resolving_state_tree(&db, sender.address);
+            let actor = ActorState::new(
+                account_actor_code(),
+                Cid::default(),
+                TokenAmount::from_whole(1),
+                sequence,
+                None,
+            );
+            tree.set_actor(&id, actor).unwrap();
+            tree.flush().unwrap()
+        };
+        // A block on the state where the sender's nonce is `nonce`, holding its message at that
+        // nonce.
+        let block_at = |nonce| {
+            let mut header = HeaderBuilder::new();
+            header
+                .with_state_root(state_at_nonce(nonce))
+                .with_messages(secp_messages_root(&db, &[signed(nonce)]));
+            header
+        };
+
+        // The child's header records the state after executing the base, where the nonce is 3.
+        let c4u = Chain4U::with_blockstore(db.shallow_clone());
+        chain4u! {
+            in c4u;
+            [genesis = HeaderBuilder::new().with_timestamp(7777)]
+            -> [_t1 = block_at(0)]
+            -> [_t2 = block_at(1)]
+            -> base @ [_base_header = block_at(2)]
+            -> child @ [_child_header = HeaderBuilder::new().with_state_root(state_at_nonce(3))]
+        };
+        let cs = ChainStore::new(
+            db,
+            Arc::new(ChainConfig::default()),
+            CachingBlockHeader::new(genesis.clone()),
+        )
+        .unwrap();
+        let ctx = ctx_on(cs, base);
+        let pending = signed(3);
+        ctx.mpool.add(pending.clone()).await.unwrap();
+        // The base's state is read from its child only while the child is on the head's chain;
+        // the pool's task applies this head change only once the test yields.
+        ctx.chain_store()
+            .set_heaviest_tipset(child.clone())
+            .unwrap();
+
+        let selected = MpoolSelect::handle(
+            ctx.clone(),
+            (ApiTipsetKey(Some(base.key().clone())), 1.0),
+            &Default::default(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            &ctx.mpool.current_tipset(),
+            base,
+            "the pool must still be on the base"
+        );
+        assert_eq!(selected, vec![pending]);
+    }
+
+    /// Persists `secp` and returns the messages root of a block that holds them.
+    fn secp_messages_root(db: &impl Blockstore, secp: &[SignedMessage]) -> Cid {
+        persist_objects(db, secp.iter()).unwrap();
+        TipsetValidator::compute_msg_root(db, [], secp.iter().map(SignedMessage::signed_cid))
+            .unwrap()
     }
 
     #[tokio::test]
