@@ -288,6 +288,8 @@ where
     /// Forest employs a sophisticated algorithm for selecting messages
     /// for inclusion from the pool, given the ticket quality of a miner.
     /// This method selects messages for including in a block.
+    ///
+    /// `get_actor` must read a sender from the state after executing `ts`.
     pub fn select_messages(
         &self,
         ts: &Tipset,
