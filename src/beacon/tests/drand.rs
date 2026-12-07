@@ -28,7 +28,7 @@ use std::time::Duration;
 static FAKE_DRAND: LazyLock<FakeDrandServer> =
     LazyLock::new(|| FakeDrandServer::start(vec![FakeDrandChain::quicknet()]));
 
-fn new_beacon_mainnet() -> DrandBeacon {
+pub fn new_beacon_mainnet() -> DrandBeacon {
     DrandBeacon::new(
         mainnet::GENESIS_TIMESTAMP,
         EPOCH_DURATION_SECONDS as u64,
@@ -187,6 +187,21 @@ fn max_beacon_round_for_epoch_mainnet(
     assert_eq!(round(NetworkVersion::V16), unchained);
 }
 
+#[test]
+fn quicknet_has_one_epoch_round_in_ten() {
+    let beacon = new_beacon_quicknet();
+    let epoch_rounds = (30_663_000..30_663_100)
+        .filter(|round| beacon.is_epoch_round(*round))
+        .collect_vec();
+    assert_eq!(epoch_rounds.len(), 10);
+    assert!(
+        epoch_rounds
+            .iter()
+            .tuple_windows()
+            .all(|(a, b)| b - a == 10)
+    );
+}
+
 #[rstest]
 // Quicknet genesis postdates these epochs, so the first round stands in.
 #[case(0, 1)]
@@ -216,7 +231,7 @@ fn max_beacon_round_for_epoch_rejects_out_of_range_epochs(#[case] epoch: ChainEp
     );
 }
 
-/// `MockBeacon` is chained and serves entries locally, so the chained paths need no drand server.
+/// `MockBeacon` is chained and serves entries locally, so the chained paths need no `drand` server.
 #[tokio::test]
 async fn beacon_entries_for_block_chained_walks_elapsed_rounds() {
     let schedule = BeaconSchedule(vec![BeaconPoint::new(0, MockBeacon::default())]);
