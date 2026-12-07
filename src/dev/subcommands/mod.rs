@@ -16,7 +16,7 @@ use crate::state_manager::utils::state_compute::{
     SNAPSHOT_DOWNLOAD_RETRY, get_state_snapshot_file, list_state_snapshot_files,
 };
 use crate::utils::net::{DownloadFileOption, download_file_with_cache};
-use crate::utils::proofs_api::ensure_proof_params_downloaded;
+use crate::utils::proofs_api::ensure_default_proof_params_downloaded;
 use crate::utils::version::FOREST_VERSION_STRING;
 use anyhow::Context as _;
 use clap::Parser;
@@ -79,10 +79,7 @@ impl Subcommand {
 
 async fn fetch_test_snapshots(actor_bundle: Option<PathBuf>) -> anyhow::Result<()> {
     // Prepare proof parameter files
-    crate::utils::proofs_api::maybe_set_proofs_parameter_cache_dir_env(
-        &crate::cli_shared::default_data_dir(),
-    );
-    ensure_proof_params_downloaded().await?;
+    ensure_default_proof_params_downloaded().await?;
 
     // Prepare actor bundles
     if let Some(actor_bundle) = actor_bundle {

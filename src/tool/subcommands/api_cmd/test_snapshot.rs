@@ -296,7 +296,7 @@ pub(super) async fn drain_mpool_services(mut services: JoinSet<anyhow::Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::utils::{self, proofs_api::ensure_proof_params_downloaded};
+    use crate::utils;
     use ahash::HashSet;
     use std::sync::LazyLock;
     use std::time::{Duration, Instant};
@@ -320,10 +320,9 @@ mod tests {
     async fn rpc_regression_test_run(name: &str) {
         LazyLock::force(&INIT_RNG_SEED);
         tokio::time::timeout(RPC_REGRESSION_TEST_TIMEOUT, async {
-            crate::utils::proofs_api::maybe_set_proofs_parameter_cache_dir_env(
-                &crate::cli_shared::default_data_dir(),
-            );
-            ensure_proof_params_downloaded().await.unwrap();
+            crate::utils::proofs_api::ensure_default_proof_params_downloaded()
+                .await
+                .unwrap();
             let path = crate::dev::subcommands::fetch_rpc_test_snapshot(name.into())
                 .await
                 .unwrap();

@@ -8,8 +8,8 @@
 
 use std::{
     io::{self, ErrorKind},
-    path::{Path, PathBuf},
-    sync::LazyLock,
+    path::Path,
+    sync::{LazyLock, Once},
 };
 
 use crate::{
@@ -26,7 +26,7 @@ use url::Url;
 use super::parameters::PROOF_DIGEST_LEN;
 use super::parameters::{
     DEFAULT_PARAMETERS, PROOFS_PARAMETER_CACHE_ENV, ParameterData, ParameterMap,
-    check_parameter_file, param_dir,
+    check_parameter_file, maybe_set_proofs_parameter_cache_dir_env, param_dir,
 };
 
 static CHAINSAFE_PROOF_PARAMETER_MIRROR: LazyLock<Url> = LazyLock::new(|| {
@@ -72,10 +72,26 @@ pub async fn ensure_proof_params_downloaded() -> anyhow::Result<()> {
     if *run_once {
         Ok(())
     } else {
+        info!("Using proof parameters in {data_dir}");
         get_params_default(Path::new(&data_dir), SectorSizeOpt::Keys, false).await?;
         *run_once = true;
         Ok(())
     }
+}
+
+/// Downloads the proof parameters needed to verify proofs into `$FIL_PROOFS_PARAMETER_CACHE`, which is
+/// also where the proofs library reads them from. When the variable is unset, it is first set to
+/// `<data dir>/filecoin-proof-parameters`, the data dir being `$FOREST_PATH` or the platform default
+/// (`~/.local/share/forest` on Linux).
+pub async fn ensure_default_proof_params_downloaded() -> anyhow::Result<()> {
+    // `set_var` is not thread-safe, so concurrent callers must not each run it.
+    static SET_CACHE_DIR: Once = Once::new();
+    SET_CACHE_DIR.call_once(|| {
+        maybe_set_proofs_parameter_cache_dir_env(&crate::cli_shared::default_data_dir())
+    });
+    ensure_proof_params_downloaded()
+        .await
+        .context("failed to fetch proof parameters")
 }
 
 /// Get proofs parameters and all verification keys for a given sector size
@@ -92,7 +108,8 @@ pub async fn get_params(
         return Ok(());
     }
 
-    fs::create_dir_all(param_dir(data_dir)).await?;
+    let param_dir = &param_dir(data_dir);
+    fs::create_dir_all(param_dir).await?;
 
     let params: ParameterMap = serde_json::from_str(param_json)?;
     let sources = &param_sources()?;
@@ -108,7 +125,7 @@ pub async fn get_params(
                 SectorSizeOpt::All => true,
             })
             .map(|(name, info)| async move {
-                fetch_verify_params(data_dir, &name, &info, sources).await
+                fetch_verify_params(&param_dir.join(name), &info, sources).await
             }),
     )
     .try_collect::<Vec<_>>()
@@ -129,14 +146,11 @@ pub async fn get_params_default(
 }
 
 async fn fetch_verify_params(
-    data_dir: &Path,
-    name: &str,
+    path: &Path,
     info: &ParameterData,
     sources: &[Url],
 ) -> anyhow::Result<()> {
-    let path: PathBuf = param_dir(data_dir).join(name);
-
-    match check_parameter_file(&path, info).await {
+    match check_parameter_file(path, info).await {
         Ok(()) => return Ok(()),
         // A missing file is the normal case, it is downloaded below.
         Err(e)
@@ -155,7 +169,7 @@ async fn fetch_verify_params(
         );
         let fetched = async {
             let opts = DownloadOpts {
-                destination: path.clone(),
+                destination: path.to_path_buf(),
                 option: DownloadFileOption::NonResumable,
                 timeout: None,
                 callback: None,
@@ -163,7 +177,7 @@ async fn fetch_verify_params(
             download_to(&url, opts)
                 .await
                 .with_context(|| format!("failed to download {url}"))?;
-            check_parameter_file(&path, info).await
+            check_parameter_file(path, info).await
         }
         .await;
         match fetched {
@@ -247,15 +261,11 @@ mod tests {
     }
 
     #[tokio::test]
-    #[serial_test::serial]
     async fn sources_are_tried_until_one_serves_the_expected_digest() {
         const CONTENT: &[u8] = b"Cthulhu fhtagn!";
 
-        let data_dir = tempfile::TempDir::new().unwrap();
-        unsafe { std::env::set_var(PROOFS_PARAMETER_CACHE_ENV, data_dir.path()) };
-        fs::create_dir_all(param_dir(data_dir.path()))
-            .await
-            .unwrap();
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("test.vk");
 
         let info = ParameterData {
             cid: Cid::default(),
@@ -270,12 +280,9 @@ mod tests {
             serve(Some(b"not the expected content")).await,
             serve(Some(CONTENT)).await,
         ];
-        fetch_verify_params(data_dir.path(), "test.vk", &info, &sources)
-            .await
-            .unwrap();
+        fetch_verify_params(&path, &info, &sources).await.unwrap();
 
-        let downloaded = fs::read(data_dir.path().join("test.vk")).await.unwrap();
+        let downloaded = fs::read(&path).await.unwrap();
         assert_eq!(downloaded, CONTENT);
-        unsafe { std::env::remove_var(PROOFS_PARAMETER_CACHE_ENV) };
     }
 }

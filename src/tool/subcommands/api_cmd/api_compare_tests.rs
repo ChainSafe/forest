@@ -45,7 +45,7 @@ use crate::tool::subcommands::api_cmd::NetworkChain;
 use crate::tool::subcommands::api_cmd::report::ReportBuilder;
 use crate::tool::subcommands::api_cmd::state_decode_params_tests::create_all_state_decode_params_tests;
 use crate::utils::encoding::hex;
-use crate::utils::proofs_api::{self, ensure_proof_params_downloaded};
+use crate::utils::proofs_api::ensure_default_proof_params_downloaded;
 use crate::utils::time::Timestamp;
 use ahash::HashMap;
 use bls_signatures::Serialize as _;
@@ -2966,8 +2966,7 @@ async fn revalidate_chain(db: Arc<ManyCar>, n_ts_to_validate: usize) -> anyhow::
 
     // Set proof parameter data dir and make sure the proofs are available. Otherwise,
     // validation might fail due to missing proof parameters.
-    proofs_api::maybe_set_proofs_parameter_cache_dir_env(&crate::cli_shared::default_data_dir());
-    ensure_proof_params_downloaded().await?;
+    ensure_default_proof_params_downloaded().await?;
     state_manager.validate_tipsets_blocking(
         head_ts
             .chain(&db)

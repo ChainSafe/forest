@@ -272,10 +272,7 @@ pub mod state_compute {
         snapshot: &Path,
     ) -> anyhow::Result<(StateManager, Tipset, Tipset)> {
         // Without the verifying keys, proof checks fail and the computed state silently diverges.
-        crate::utils::proofs_api::maybe_set_proofs_parameter_cache_dir_env(
-            &crate::cli_shared::default_data_dir(),
-        );
-        crate::utils::proofs_api::ensure_proof_params_downloaded().await?;
+        crate::utils::proofs_api::ensure_default_proof_params_downloaded().await?;
         let snap_car = AnyCar::try_from(snapshot)?;
         let ts_next = snap_car.heaviest_tipset()?;
         let db = Arc::new(ManyCar::new(MemoryDB::default()).with_read_only(snap_car)?);

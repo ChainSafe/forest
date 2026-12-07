@@ -28,7 +28,7 @@ use crate::shim::fvm_shared_latest::address::Network;
 use crate::shim::machine::GLOBAL_MULTI_ENGINE;
 use crate::state_manager::{ExecutedTipset, apply_block_messages_blocking};
 use crate::utils::db::car_stream::{CarBlock, CarStream};
-use crate::utils::proofs_api::ensure_proof_params_downloaded;
+use crate::utils::proofs_api::ensure_default_proof_params_downloaded;
 use anyhow::bail;
 use clap::Subcommand;
 use dialoguer::{Confirm, theme::ColorfulTheme};
@@ -558,15 +558,10 @@ where
     // causing out-of-bounds errors when the snapshot contains only 900 recent state roots.
     let last_epoch = ts.epoch() - i64::from(epochs) + 1;
 
-    // Set proof parameter data dir before downloading proofs.
-    crate::utils::proofs_api::maybe_set_proofs_parameter_cache_dir_env(
-        &crate::cli_shared::default_data_dir(),
-    );
-
     // independent downloads - fetch in parallel
     tokio::try_join!(
         load_actor_bundles(&db, &network),
-        ensure_proof_params_downloaded(),
+        ensure_default_proof_params_downloaded(),
     )?;
 
     let chain_index = ChainIndex::new(db.shallow_clone(), genesis.shallow_clone());
@@ -611,6 +606,7 @@ async fn print_computed_state(
     epoch: ChainEpoch,
     json: bool,
 ) -> anyhow::Result<()> {
+    ensure_default_proof_params_downloaded().await?;
     // Initialize Blockstore
     let store: Arc<ManyCar> = Arc::new(AnyCar::try_from(snapshot.as_path())?.try_into()?);
 

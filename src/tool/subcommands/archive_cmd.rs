@@ -811,6 +811,7 @@ async fn show_tipset_diff(
 ) -> anyhow::Result<()> {
     use colored::*;
 
+    crate::utils::proofs_api::ensure_default_proof_params_downloaded().await?;
     let store = Arc::new(ManyCar::try_from(snapshot_files)?);
 
     let heaviest_tipset = store.heaviest_tipset()?;
