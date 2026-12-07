@@ -33,6 +33,7 @@ mod nv26fix;
 mod nv27;
 mod nv28;
 mod nv29;
+mod nv30;
 mod type_migrations;
 
 type RunMigration<DB> = fn(&ChainConfig, &DB, &Cid, ChainEpoch) -> anyhow::Result<Cid>;
@@ -62,6 +63,7 @@ where
                 (Height::GoldenWeek, Some(nv27::run_migration::<DB>)),
                 (Height::FireHorse, Some(nv28::run_migration::<DB>)),
                 (Height::Solstice, Some(nv29::run_migration::<DB>)),
+                (Height::Xx, None),
             ]
         }
         NetworkChain::Calibnet => {
@@ -88,10 +90,14 @@ where
                 (Height::GoldenWeek, Some(nv27::run_migration::<DB>)),
                 (Height::FireHorse, Some(nv28::run_migration::<DB>)),
                 (Height::Solstice, Some(nv29::run_migration::<DB>)),
+                (Height::Xx, None),
             ]
         }
         NetworkChain::Butterflynet => {
-            vec![(Height::Solstice, Some(nv29::run_migration::<DB>))]
+            vec![
+                (Height::Solstice, Some(nv29::run_migration::<DB>)),
+                (Height::Xx, None),
+            ]
         }
         NetworkChain::Devnet(_) => {
             vec![
@@ -106,6 +112,7 @@ where
                 (Height::GoldenWeek, Some(nv27::run_migration::<DB>)),
                 (Height::FireHorse, Some(nv28::run_migration::<DB>)),
                 (Height::Solstice, Some(nv29::run_migration::<DB>)),
+                (Height::Xx, None),
             ]
         }
     }

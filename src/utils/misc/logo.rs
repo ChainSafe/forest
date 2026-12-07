@@ -34,6 +34,7 @@ pub fn reveal_upgrade_logo(network_version: NetworkVersion) {
         NetworkVersion::V27 => reveal_golden_week_upgrade(),
         NetworkVersion::V28 => reveal_fire_horse_upgrade(),
         NetworkVersion::V29 => reveal_solstice_upgrade(),
+        NetworkVersion::V30 => todo!("implement reveal nv30"),
         _ => reveal_three_trees(),
     }
 }
