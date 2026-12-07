@@ -7,6 +7,7 @@ pub mod db_util;
 mod extended_snapshot;
 pub mod main;
 
+use crate::beacon::gossipsub::DrandGossip;
 use crate::blocks::TipsetKey;
 use crate::chain::ChainStore;
 use crate::chain_sync::ChainFollower;
@@ -323,6 +324,7 @@ async fn create_p2p_service(
         ctx.net_keypair.clone(),
         config.chain.genesis_name(),
         *ctx.state_manager.chain_store().genesis_block_header().cid(),
+        ctx.state_manager.beacon_schedule(),
     )
     .await?;
     Ok(p2p_service)
@@ -372,6 +374,24 @@ fn start_chain_follower_service(
         async move { chain_follower.run().await }
     });
     maybe_prefill_rpc_caches(services, opts, config, chain_follower);
+}
+
+fn start_drand_gossip_service(
+    services: &mut JoinSet<anyhow::Result<()>>,
+    p2p_service: &Libp2pService,
+    ctx: &AppContext,
+) {
+    let Some(messages) = p2p_service.drand_gossip_receiver() else {
+        return;
+    };
+
+    if let Some(drand_gossip) = DrandGossip::new(
+        ctx.state_manager.beacon_schedule().clone(),
+        messages,
+        p2p_service.network_sender(),
+    ) {
+        services.spawn(drand_gossip.run());
+    }
 }
 
 fn maybe_prefill_rpc_caches(
@@ -844,6 +864,7 @@ pub(super) async fn start_services(
     if !opts.stateless {
         ensure_proof_params_downloaded().await?;
     }
+    start_drand_gossip_service(&mut services, &p2p_service, &ctx);
     services.spawn(p2p_service.run());
     start_chain_follower_service(&mut services, opts, &config, chain_follower);
     // blocking until any of the services returns an error,

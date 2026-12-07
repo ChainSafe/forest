@@ -61,8 +61,11 @@ pub struct PeerManager {
     peer_ops_rx: Receiver<PeerOperation>,
     /// Peer ban list, key is peer id, value is expiration time
     peer_ban_list: tokio::sync::RwLock<HashMap<PeerId, Option<Instant>>>,
-    /// A set of peers that won't be proactively banned or disconnected from
+    /// Peers the operator protected over RPC: they won't be proactively banned or disconnected.
     protected_peers: RwLock<HashSet<PeerId>>,
+    /// Peers the node itself needs, such as the `drand` relays. Protected like the ones above,
+    /// but neither listed nor removable over RPC.
+    internal_protected_peers: RwLock<HashSet<PeerId>>,
 }
 
 impl Default for PeerManager {
@@ -75,6 +78,7 @@ impl Default for PeerManager {
             peer_ops_rx,
             peer_ban_list: Default::default(),
             protected_peers: Default::default(),
+            internal_protected_peers: Default::default(),
         }
     }
 }
@@ -315,8 +319,13 @@ impl PeerManager {
         self.protected_peers.read().clone()
     }
 
+    pub fn protect_peer_internally(&self, peer_id: PeerId) {
+        self.internal_protected_peers.write().insert(peer_id);
+    }
+
     pub fn is_peer_protected(&self, peer_id: &PeerId) -> bool {
         self.protected_peers.read().contains(peer_id)
+            || self.internal_protected_peers.read().contains(peer_id)
     }
 }
 
@@ -371,6 +380,18 @@ mod tests {
         assert!(!is_crawler("forest"));
         assert!(!is_crawler("lotus"));
         assert!(!is_crawler("venus"));
+    }
+
+    #[test]
+    fn internal_protection_is_hidden_from_rpc() {
+        let peer_manager = PeerManager::default();
+        let peer = PeerId::random();
+        peer_manager.protect_peer_internally(peer);
+
+        assert!(peer_manager.is_peer_protected(&peer));
+        assert!(peer_manager.list_protected_peers().is_empty());
+        peer_manager.unprotect_peer(&peer);
+        assert!(peer_manager.is_peer_protected(&peer));
     }
 
     #[test]
