@@ -300,6 +300,11 @@ impl DrandBeacon {
         self.verified_beacons.get(&entry.round()).as_deref() == Some(entry)
     }
 
+    /// Hex hash identifying the `drand` network, the suffix of its `gossipsub` topic.
+    pub(crate) fn chain_hash(&self) -> &str {
+        &self.hash
+    }
+
     pub(crate) fn has_round(&self, round: u64) -> bool {
         self.verified_beacons.get(&round).is_some()
     }

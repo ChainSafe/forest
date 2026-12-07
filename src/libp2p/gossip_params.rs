@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use libp2p::gossipsub::{
-    PeerScoreParams, PeerScoreThresholds, TopicScoreParams, score_parameter_decay,
+    IdentTopic, PeerScoreParams, PeerScoreThresholds, TopicScoreParams, score_parameter_decay,
 };
 
 use strum::IntoEnumIterator as _;
@@ -80,8 +80,38 @@ fn build_block_topic_config() -> TopicScoreParams {
     }
 }
 
+/// Same as Lotus: <https://github.com/filecoin-project/lotus/blob/d5e6eb3c28aa1630b3fe97b06dbf3cc9f30772a1/node/modules/lp2p/pubsub.go#L119>.
+fn build_drand_topic_config() -> TopicScoreParams {
+    TopicScoreParams {
+        // 5x the block topic, as in Lotus
+        topic_weight: 0.5,
+
+        time_in_mesh_weight: 0.00027,
+        time_in_mesh_quantum: Duration::from_secs(1),
+        time_in_mesh_cap: 1.0,
+
+        first_message_deliveries_weight: 5.0,
+        first_message_deliveries_decay: score_parameter_decay(Duration::from_hours(1)),
+        first_message_deliveries_cap: 25.0,
+
+        // Disabled, as in Lotus: `drand` traffic is too low to judge mesh deliveries.
+        mesh_message_deliveries_weight: 0.0,
+        mesh_message_deliveries_decay: 0.0,
+        mesh_message_deliveries_cap: 0.0,
+        mesh_message_deliveries_threshold: 0.0,
+        mesh_message_deliveries_window: Duration::from_millis(0),
+        mesh_message_deliveries_activation: Duration::from_millis(0),
+        mesh_failure_penalty_weight: 0.0,
+        mesh_failure_penalty_decay: 0.0,
+
+        invalid_message_deliveries_weight: -1000.0,
+        invalid_message_deliveries_decay: score_parameter_decay(Duration::from_hours(1)),
+    }
+}
+
 pub(in crate::libp2p) fn build_peer_score_params(
     network_name: &GenesisNetworkName,
+    drand_topic: Option<&IdentTopic>,
 ) -> PeerScoreParams {
     #[allow(clippy::disallowed_types)]
     let mut psp_topics = std::collections::HashMap::new();
@@ -92,6 +122,9 @@ pub(in crate::libp2p) fn build_peer_score_params(
             PubsubTopic::Messages => build_msg_topic_config(),
         };
         psp_topics.insert(topic.ident(network_name).hash(), params);
+    }
+    if let Some(topic) = drand_topic {
+        psp_topics.insert(topic.hash(), build_drand_topic_config());
     }
 
     PeerScoreParams {
