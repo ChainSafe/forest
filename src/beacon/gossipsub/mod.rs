@@ -42,7 +42,7 @@ use libp2p::{
 use quick_protobuf::{BytesReader, MessageRead as _};
 use tracing::debug;
 
-use super::{Beacon as _, BeaconEntry, BeaconSchedule, PublicRandResponse};
+use super::{Beacon as _, BeaconEntry, BeaconSchedule, DrandBeacon, PublicRandResponse};
 use crate::libp2p::{GossipVerdict, NetworkMessage};
 
 /// `gossipsub` topic prefix of a `drand` network, followed by its chain hash.
@@ -73,13 +73,9 @@ impl ValidationStatus {
     }
 }
 
-/// Returns the `gossipsub` topic of the schedule's unchained beacon, or `None` if it has none.
-pub fn drand_topic(schedule: &BeaconSchedule) -> Option<TopicHash> {
-    let beacon = schedule.unchained_beacon()?;
-    Some(TopicHash::from_raw(format!(
-        "{PUBSUB_DRAND_STR}/{}",
-        beacon.chain_hash()
-    )))
+/// Returns the `gossipsub` topic the beacon's `drand` network publishes its rounds on.
+pub fn drand_topic(beacon: &DrandBeacon) -> TopicHash {
+    TopicHash::from_raw(format!("{PUBSUB_DRAND_STR}/{}", beacon.chain_hash()))
 }
 
 /// A message from the `drand` topic.

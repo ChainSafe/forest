@@ -51,6 +51,7 @@ fn drand_queue(topic: &TopicHash, capacity: usize) -> DrandGossipQueue {
         topic: topic.to_string(),
         sender,
         receiver,
+        relays: Default::default(),
     }
 }
 
@@ -91,7 +92,9 @@ async fn drand_round_is_handed_to_drand_gossip() {
 #[tokio::test]
 async fn only_verified_rounds_are_forwarded() {
     let (drand, schedule) = fake_drand_schedule();
-    let hash = crate::beacon::gossipsub::drand_topic(&schedule).expect("unchained beacon");
+    let hash = crate::beacon::gossipsub::drand_topic(
+        schedule.unchained_beacon().expect("unchained beacon"),
+    );
     let topic = IdentTopic::new(hash.as_str());
 
     let queue = drand_queue(&hash, 16);
