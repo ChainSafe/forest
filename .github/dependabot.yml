@@ -39,6 +39,26 @@ updates:
       fil-actors:
         patterns:
           - "fil_actor*"
+  - package-ecosystem: "gomod"
+    directories:
+      - "/f3-sidecar"
+      - "/interop-tests/src/tests/go_app"
+      - "/tools/prometheus_metrics_validator"
+    # Room for the go-f3 PR next to the grouped one.
+    open-pull-requests-limit: 2
+    cooldown:
+      default-days: 7
+    schedule:
+      interval: "weekly"
+    groups:
+      go-f3:
+        patterns:
+          - "github.com/filecoin-project/go-f3"
+      go-deps:
+        patterns:
+          - "*"
+        exclude-patterns:
+          - "github.com/filecoin-project/go-f3"
   # https://docs.github.com/en/code-security/dependabot/working-with-dependabot/keeping-your-actions-up-to-date-with-dependabot#enabling-dependabot-version-updates-for-actions
   - package-ecosystem: "github-actions"
     directory: "/"
