@@ -103,20 +103,8 @@ impl<'a> DiscoveryConfig<'a> {
         mut self,
         user_defined: impl IntoIterator<Item = Multiaddr>,
     ) -> anyhow::Result<Self> {
-        for mut addr in user_defined.into_iter() {
-            if let Some((_, Protocol::Dnsaddr(addr))) = addr
-                .iter()
-                .enumerate()
-                .find(|(_, p)| matches!(p, Protocol::Dnsaddr(_)))
-            {
-                for pair in resolve_libp2p_dnsaddr(&addr).await? {
-                    self.user_defined.push(pair)
-                }
-            } else if let Some(Protocol::P2p(peer_id)) = addr.pop() {
-                self.user_defined.push((peer_id, addr))
-            } else {
-                anyhow::bail!("Failed to parse peer id from {addr}")
-            }
+        for addr in user_defined {
+            self.user_defined.extend(resolve_peers(&addr).await?);
         }
         Ok(self)
     }
@@ -555,6 +543,34 @@ impl NetworkBehaviour for DiscoveryBehaviour {
     }
 }
 
+/// Resolves non-IP addresses, giving the id and address of every peer behind `addr`.
+async fn resolve_peers(addr: &Multiaddr) -> anyhow::Result<Vec<(PeerId, Multiaddr)>> {
+    if let Some(Protocol::Dnsaddr(name)) = addr.iter().find(|p| matches!(p, Protocol::Dnsaddr(_))) {
+        return resolve_libp2p_dnsaddr(&name).await;
+    }
+    let mut stripped = addr.clone();
+    match stripped.pop() {
+        Some(Protocol::P2p(peer)) => Ok(vec![(peer, stripped)]),
+        _ => anyhow::bail!("Failed to parse peer id from {addr}"),
+    }
+}
+
+/// Resolves the `drand` relays, skipping the ones that fail: HTTP is the fallback.
+pub(in crate::libp2p) async fn resolve_relays(addrs: &[Multiaddr]) -> HashMap<PeerId, Multiaddr> {
+    let mut relays = HashMap::default();
+    for addr in addrs {
+        match resolve_peers(addr).await {
+            Ok(peers) => relays.extend(
+                peers
+                    .into_iter()
+                    .map(|(peer, addr)| (peer, addr.with(Protocol::P2p(peer)))),
+            ),
+            Err(e) => warn!("ignoring drand relay {addr}: {e:#}"),
+        }
+    }
+    relays
+}
+
 // Note: The function is async because the sync API `hickory_resolver::Resolver` is a wrapper of
 // the async API and does not work inside another tokio runtime
 async fn resolve_libp2p_dnsaddr(name: &str) -> anyhow::Result<Vec<(PeerId, Multiaddr)>> {
@@ -652,6 +668,20 @@ mod tests {
         parse_dnsaddr_txt(&txt([b"v=spf1 -all".as_slice()])).unwrap_err();
         parse_dnsaddr_txt(&txt([b"dnsaddr=not-a-multiaddr".as_slice()])).unwrap_err();
         parse_dnsaddr_txt(&txt([[0xff].as_slice()])).unwrap_err();
+    }
+
+    #[tokio::test]
+    async fn resolve_relays_keeps_relays_with_a_peer_id() {
+        let peer = PeerId::random();
+        let with_peer: Multiaddr = format!("/ip4/127.0.0.1/tcp/44544/p2p/{peer}")
+            .parse()
+            .unwrap();
+        let without_peer: Multiaddr = "/ip4/127.0.0.2/tcp/44544".parse().unwrap();
+
+        let relays = resolve_relays(&[with_peer.clone(), without_peer]).await;
+
+        assert_eq!(relays.len(), 1);
+        assert_eq!(relays.get(&peer), Some(&with_peer));
     }
 
     #[tokio::test]

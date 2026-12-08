@@ -21,6 +21,7 @@ use crate::prelude::*;
 use crate::shim::crypto::{Signature, SignatureType};
 use crate::shim::{address::Address, econ::TokenAmount};
 use crate::utils::cache::SizeTrackingCache;
+use crate::utils::encoding::CBOR_GEN_MAX_LENGTH;
 use ahash::HashMap;
 use anyhow::{bail, ensure};
 use rand::prelude::SliceRandom;
@@ -31,8 +32,6 @@ type Pending = HashMap<Address, HashMap<u64, SignedMessage>>;
 // A cap on maximum number of message to include in a block
 const MAX_BLOCK_MSGS: usize = 16000;
 const MAX_BLOCKS: usize = 15;
-const CBOR_GEN_LIMIT: usize = 8192; // Same limits as in
-// [cbor-gen](https://github.com/whyrusleeping/cbor-gen/blob/cba3eeea9ae8ec4db1b7283e3654d8c18979affe/gen.go#L32), which Lotus uses.
 
 /// A structure that holds the selected messages for a block.
 /// It tracks the gas limit and the limits for different signature types
@@ -53,8 +52,8 @@ impl Default for SelectedMessages {
         SelectedMessages {
             msgs: Vec::new(),
             gas_limit: crate::shim::econ::BLOCK_GAS_LIMIT,
-            secp_limit: CBOR_GEN_LIMIT as u64,
-            bls_limit: CBOR_GEN_LIMIT as u64,
+            secp_limit: CBOR_GEN_MAX_LENGTH as u64,
+            bls_limit: CBOR_GEN_MAX_LENGTH as u64,
         }
     }
 }
@@ -1245,8 +1244,8 @@ mod test_selection {
         let msgs = mpool.select_messages(&ts, 1.0).unwrap();
         assert_eq!(
             msgs.len(),
-            CBOR_GEN_LIMIT,
-            "Expected {CBOR_GEN_LIMIT} messages, got {}",
+            CBOR_GEN_MAX_LENGTH,
+            "Expected {CBOR_GEN_MAX_LENGTH} messages, got {}",
             msgs.len()
         );
 
@@ -1288,7 +1287,7 @@ mod test_selection {
             );
             mpool.add(msg).await.unwrap();
             // higher has price, those should be preferred and fill the block up to
-            // the [`CBOR_GEN_LIMIT`] messages.
+            // the [`CBOR_GEN_MAX_LENGTH`] messages.
             let msg = create_smsg(
                 &address_1,
                 &address_2,
@@ -1308,8 +1307,8 @@ mod test_selection {
         );
         let bls_msgs = msgs.iter().filter(|m| m.is_bls()).count();
         assert_eq!(
-            CBOR_GEN_LIMIT, bls_msgs,
-            "Expected {CBOR_GEN_LIMIT} bls messages, got {bls_msgs}."
+            CBOR_GEN_MAX_LENGTH, bls_msgs,
+            "Expected {CBOR_GEN_MAX_LENGTH} bls messages, got {bls_msgs}."
         );
         assert_eq!(
             msgs.len(),
@@ -1339,7 +1338,7 @@ mod test_selection {
 
         // create two almost max-length chains of equal value
         let mut counter = 0;
-        for i in 0..CBOR_GEN_LIMIT {
+        for i in 0..CBOR_GEN_MAX_LENGTH {
             counter += 1;
             let msg = create_smsg(
                 &address_2,
@@ -1351,7 +1350,7 @@ mod test_selection {
             );
             mpool.add(msg).await.unwrap();
             // higher has price, those should be preferred and fill the block up to
-            // the [`CBOR_GEN_LIMIT`] messages.
+            // the [`CBOR_GEN_MAX_LENGTH`] messages.
             let msg = create_smsg(
                 &address_1,
                 &address_2,
@@ -1407,8 +1406,8 @@ mod test_selection {
         // We should have taken the SECP chain from address_1.
         let secps_len = msgs.iter().filter(|m| m.is_secp256k1()).count();
         assert_eq!(
-            CBOR_GEN_LIMIT, secps_len,
-            "Expected {CBOR_GEN_LIMIT} secp messages, got {secps_len}."
+            CBOR_GEN_MAX_LENGTH, secps_len,
+            "Expected {CBOR_GEN_MAX_LENGTH} secp messages, got {secps_len}."
         );
         // The remaining messages should be BLS messages.
         assert_eq!(
