@@ -230,7 +230,7 @@ pub mod tests {
         .into();
         let sig = Signature::new_secp256k1(vec![]);
         let signed = SignedMessage::new_unchecked(umsg, sig);
-        let cid = signed.cid();
+        let cid = signed.signed_cid();
         pool.caches.sig_val.insert(cid.into(), ());
         signed
     }
@@ -332,6 +332,45 @@ pub mod tests {
 
         let (p, _) = mpool.pending();
         assert_eq!(p.len(), 3);
+    }
+
+    #[tokio::test]
+    async fn revert_restores_the_verified_bls_signature() {
+        let tma = TestApi::default();
+        let mut wallet = Wallet::new(KeyStore::new(KeyStoreConfig::Memory).unwrap());
+        let sender = wallet.generate_addr(SignatureType::Bls).unwrap();
+        let msg = create_smsg(&Address::new_id(1001), &sender, &mut wallet, 0, 1000000, 1);
+        let resigned = SignedMessage::new_unchecked(
+            msg.message().clone(),
+            wallet.sign(&sender, b"other bytes").unwrap(),
+        );
+        let a = mock_block(1, 1);
+        let b = mock_block_with_parents(&Tipset::from(&a), 1, 1);
+        // Registers `a` as `b`'s parent, which the revert loads.
+        tma.set_block_messages(&a, Vec::new());
+        tma.set_block_messages(&b, vec![msg.clone()]);
+        let (mpool, _services, _rx) = make_test_mpool(tma);
+        let verify_error = resigned
+            .verify(mpool.chain_config.eth_chain_id)
+            .unwrap_err();
+
+        mpool.add(msg.clone()).await.unwrap();
+        assert_eq!(
+            mpool.add(resigned).await,
+            Err(Error::Other(verify_error.to_string()))
+        );
+
+        // `b` carries `msg` unsigned, so the revert takes its signature from `bls_sig`.
+        mpool
+            .apply_head_change(Vec::new(), vec![Tipset::from(&b)])
+            .await
+            .unwrap();
+        mpool
+            .apply_head_change(vec![Tipset::from(b)], Vec::new())
+            .await
+            .unwrap();
+
+        assert_eq!(mpool.pending_for(&sender).await, Some(vec![msg]));
     }
 
     #[tokio::test]
