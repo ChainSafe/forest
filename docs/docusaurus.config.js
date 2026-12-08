@@ -4,10 +4,6 @@
 const lightCodeTheme = require("prism-react-renderer").themes.github;
 const darkCodeTheme = require("prism-react-renderer").themes.dracula;
 
-/** @type {import('@docusaurus/mdx-loader').MDXPlugin} */
-// @ts-ignore
-const mermaidPlugin = require("mdx-mermaid");
-
 /** @type {import('@docusaurus/types').Config} */
 const config = {
   title: "Forest Docs",
@@ -33,7 +29,6 @@ const config = {
           path: "docs/users",
           sidebarPath: require.resolve("./userSidebars.js"),
           editUrl: "https://github.com/chainsafe/forest",
-          remarkPlugins: [mermaidPlugin],
         },
         theme: {
           customCss: require.resolve("./src/css/index.css"),
@@ -89,7 +84,6 @@ const config = {
         path: "docs/developers",
         sidebarPath: require.resolve("./devSidebars.js"),
         editUrl: "https://github.com/chainsafe/forest",
-        remarkPlugins: [mermaidPlugin],
         showLastUpdateTime: true,
         showLastUpdateAuthor: true,
       },
