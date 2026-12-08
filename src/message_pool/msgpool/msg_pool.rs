@@ -288,7 +288,7 @@ where
         validate_signature(msg, &self.caches.sig_val, self.chain_config.eth_chain_id)?;
 
         let expected_sequence = self.get_state_sequence(&msg.from(), cur_ts).await?;
-        let sender_actor = self.api.get_actor_after(&msg.from(), cur_ts)?;
+        let sender_actor = self.api.get_actor_at(&msg.from(), cur_ts.parent_state())?;
 
         validate_with_state(
             msg,
@@ -405,7 +405,7 @@ where
             return Ok(cached);
         }
 
-        let actor = self.api.get_actor_after(addr, cur_ts)?;
+        let actor = self.api.get_actor_at(addr, cur_ts.parent_state())?;
         let mut next_nonce = actor.sequence;
 
         let resolved = self
@@ -862,7 +862,7 @@ mod tests {
 
         let state_seq = mpool
             .api
-            .get_actor_after(&id_addr, &cur_ts)
+            .get_actor_at(&id_addr, cur_ts.parent_state())
             .unwrap()
             .sequence;
         let resolved_for_id = mpool.resolve_to_key(&id_addr, &cur_ts).await.unwrap();

@@ -32,10 +32,11 @@ pub trait Provider {
     /// Add a message to the `MpoolProvider`, return either Cid or Error
     /// depending on successful put
     fn put_message(&self, msg: &ChainMessage) -> Result<Cid, Error>;
-    /// Return state actor for given address given the tipset that the a temp
-    /// `StateTree` will be rooted at. Return `ActorState` or Error
-    /// depending on whether or not `ActorState` is found
-    fn get_actor_after(&self, addr: &Address, ts: &Tipset) -> Result<ActorState, Error>;
+    /// Returns the actor at `addr` in the state rooted at `state_root`, or an error if either is
+    /// missing.
+    fn get_actor_at(&self, addr: &Address, state_root: &Cid) -> Result<ActorState, Error>;
+    /// Returns the root of the state after executing `ts`, executing `ts` when no result is stored.
+    fn state_after(&self, ts: &Tipset) -> impl Future<Output = Result<Cid, Error>> + Send;
     /// Return the signed messages for given block header
     fn messages_for_block(
         &self,
@@ -99,10 +100,14 @@ impl Provider for MpoolProvider {
         Ok(cid)
     }
 
-    fn get_actor_after(&self, addr: &Address, ts: &Tipset) -> Result<ActorState, Error> {
-        let state = StateTree::new_from_root(self.chain_store().db(), ts.parent_state())
+    fn get_actor_at(&self, addr: &Address, state_root: &Cid) -> Result<ActorState, Error> {
+        let state = StateTree::new_from_root(self.chain_store().db(), state_root)
             .map_err(|e| Error::Other(e.to_string()))?;
         Ok(state.get_required_actor(addr)?)
+    }
+
+    async fn state_after(&self, ts: &Tipset) -> Result<Cid, Error> {
+        Ok(self.state_manager.load_tipset_state(ts).await?.state_root)
     }
 
     fn messages_for_block(

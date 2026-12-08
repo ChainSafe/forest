@@ -173,7 +173,7 @@ pub mod tests {
 
         let mut chains = Chains::new();
         create_message_chains(
-            |a| api.get_actor_after(a, &ts),
+            |a| api.get_actor_at(a, ts.parent_state()),
             &from,
             &HashMap::from_iter([(0, msg)]),
             &TokenAmount::zero(),
@@ -545,7 +545,7 @@ pub mod tests {
 
         let a = mock_block(1, 1);
         let ts = Tipset::from(a);
-        let get_actor = |a: &Address| tma.get_actor_after(a, &ts);
+        let get_actor = |a: &Address| tma.get_actor_at(a, ts.parent_state());
         let chain_config = ChainConfig::default();
 
         // --- Test Chain Aggregations ---
