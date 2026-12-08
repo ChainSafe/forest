@@ -290,8 +290,7 @@ where
     /// This method selects messages for including in a block.
     ///
     /// Reads each sender's nonce and balance from the state after executing `ts`, executing `ts`
-    /// if that state is not stored. Selects nothing when the state cannot be loaded, as Lotus skips
-    /// each sender it cannot read ([`createMessageChains`](https://github.com/filecoin-project/lotus/blob/6a8b57bf415c298b8908013df3ef3ea1a1a977dc/chain/messagepool/selection.go#L793-L797)).
+    /// if that state is not stored. Selects nothing when the state cannot be loaded.
     pub async fn select_messages(&self, ts: &Tipset, tq: f64) -> Result<Vec<SignedMessage>, Error> {
         // Constrain it to a valid probability
         let tq = if tq.is_finite() {
