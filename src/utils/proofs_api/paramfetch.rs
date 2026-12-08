@@ -85,6 +85,8 @@ pub async fn ensure_proof_params_downloaded() -> anyhow::Result<()> {
 /// (`~/.local/share/forest` on Linux).
 pub async fn ensure_default_proof_params_downloaded() -> anyhow::Result<()> {
     // `set_var` is not thread-safe, so concurrent callers must not each run it.
+    // It's still a possible issue under the multithreaded tokio runtime.
+    // TODO(forest): https://github.com/ChainSafe/forest/issues/7980
     static SET_CACHE_DIR: Once = Once::new();
     SET_CACHE_DIR.call_once(|| {
         maybe_set_proofs_parameter_cache_dir_env(&crate::cli_shared::default_data_dir())
