@@ -5,4 +5,7 @@ mod parameters;
 mod paramfetch;
 
 pub use parameters::maybe_set_proofs_parameter_cache_dir_env;
-pub use paramfetch::{SectorSizeOpt, ensure_proof_params_downloaded, get_params_default};
+pub use paramfetch::{
+    SectorSizeOpt, ensure_default_proof_params_downloaded, ensure_proof_params_downloaded,
+    get_params_default,
+};

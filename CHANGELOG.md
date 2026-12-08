@@ -43,6 +43,8 @@
 
 ### Fixed
 
+- [#7969](https://github.com/ChainSafe/forest/pull/7969): `forest-dev state`, `forest-tool snapshot compute-state`, `forest-tool archive diff`, `forest-tool api generate-test-snapshot` and `forest-tool api test` download the proof parameters before executing messages, instead of computing a diverging state when they are missing.
+
 - [#7948](https://github.com/ChainSafe/forest/pull/7948): Block headers and gossip blocks whose arrays exceed 8192 entries or whose PoSt proofs exceed 2 MiB are rejected when decoded, matching Lotus.
 
 - [#7942](https://github.com/ChainSafe/forest/pull/7942): `Filecoin.SyncSubmitBlock` rejects blocks that do not survive a CBOR round trip with an invalid-params error.

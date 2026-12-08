@@ -21,7 +21,7 @@ use crate::rpc::{RPCState, start_rpc};
 use crate::shim::address::{CurrentNetwork, Network};
 use crate::state_manager::StateManager;
 use crate::utils::net::{DownloadFileOption, DownloadOpts, download_to};
-use crate::utils::proofs_api::{self, ensure_proof_params_downloaded};
+use crate::utils::proofs_api::ensure_default_proof_params_downloaded;
 use crate::utils::time::Timestamp;
 
 use arc_swap::ArcSwap;
@@ -142,8 +142,7 @@ pub async fn start_offline_server(
 
     // Set proof parameter data dir and make sure the proofs are available. Otherwise,
     // validation might fail due to missing proof parameters.
-    proofs_api::maybe_set_proofs_parameter_cache_dir_env(&crate::cli_shared::default_data_dir());
-    ensure_proof_params_downloaded().await?;
+    ensure_default_proof_params_downloaded().await?;
 
     let db = {
         let db = Arc::new(ManyCar::new(MemoryDB::default()));

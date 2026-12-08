@@ -71,6 +71,7 @@ impl ComputeCommand {
             let (_, config) = read_config(None, Some(chain.clone()))?;
             db_root(&chain_path(&config))?
         };
+        crate::utils::proofs_api::ensure_default_proof_params_downloaded().await?;
         let db = generate_test_snapshot::load_db(&db_root_path, Some(&chain)).await?;
         let chain_config = Arc::new(ChainConfig::from_chain(&chain));
         let genesis_header =
@@ -203,6 +204,7 @@ impl ValidateCommand {
             let (_, config) = read_config(None, Some(chain.clone()))?;
             db_root(&chain_path(&config))?
         };
+        crate::utils::proofs_api::ensure_default_proof_params_downloaded().await?;
         let db = generate_test_snapshot::load_db(&db_root_path, Some(&chain)).await?;
         let chain_config = Arc::new(ChainConfig::from_chain(&chain));
         let genesis_header =

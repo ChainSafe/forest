@@ -342,6 +342,7 @@ impl ApiCommands {
                     let (_, config) = read_config(None, Some(chain.clone()))?;
                     db_root(&chain_path(&config))?
                 };
+                crate::utils::proofs_api::ensure_default_proof_params_downloaded().await?;
                 let tracking_db = generate_test_snapshot::load_db(&db, None).await?;
                 for test_dump_file in test_dump_files {
                     let out_path = out_dir
@@ -421,6 +422,7 @@ impl ApiCommands {
                 }
             }
             Self::Test { files } => {
+                crate::utils::proofs_api::ensure_default_proof_params_downloaded().await?;
                 for path in files {
                     print!("Running RPC test with snapshot {} ...", path.display());
                     let start = Instant::now();
