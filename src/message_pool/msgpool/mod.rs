@@ -230,7 +230,7 @@ pub mod tests {
         .into();
         let sig = Signature::new_secp256k1(vec![]);
         let signed = SignedMessage::new_unchecked(umsg, sig);
-        let cid = signed.cid();
+        let cid = signed.signed_cid();
         pool.caches.sig_val.insert(cid.into(), ());
         signed
     }
@@ -350,9 +350,15 @@ pub mod tests {
         tma.set_block_messages(&a, Vec::new());
         tma.set_block_messages(&b, vec![msg.clone()]);
         let (mpool, _services, _rx) = make_test_mpool(tma);
+        let verify_error = resigned
+            .verify(mpool.chain_config.eth_chain_id)
+            .unwrap_err();
 
         mpool.add(msg.clone()).await.unwrap();
-        assert!(mpool.add(resigned).await.is_err());
+        assert_eq!(
+            mpool.add(resigned).await,
+            Err(Error::Other(verify_error.to_string()))
+        );
 
         // `b` carries `msg` unsigned, so the revert takes its signature from `bls_sig`.
         mpool

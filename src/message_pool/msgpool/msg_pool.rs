@@ -79,6 +79,9 @@ pub use super::msg_set::{MsgSetLimits, StrictnessPolicy};
 /// Caches owned by [`MessagePool`].
 pub(in crate::message_pool) struct Caches {
     pub(in crate::message_pool) bls_sig: SizeTrackingCache<CidWrapper, Signature>,
+    /// Messages whose signature has been verified, keyed by [`SignedMessage::signed_cid`].
+    /// A hit skips verification, so the key must cover the signature.
+    /// Avoid [`SignedMessage::cid`], which does not cover a BLS signature.
     pub(in crate::message_pool) sig_val: SizeTrackingCache<CidWrapper, ()>,
     pub(in crate::message_pool) key: IdToAddressCache,
     pub(in crate::message_pool) state_nonce: SizeTrackingCache<StateNonceCacheKey, u64>,
@@ -607,7 +610,6 @@ fn validate_signature(
     sig_val_cache: &SizeTrackingCache<CidWrapper, ()>,
     eth_chain_id: u64,
 ) -> Result<(), Error> {
-    // The key must cover the signature.
     let cid = msg.signed_cid();
     if sig_val_cache.get(&cid).is_some() {
         return Ok(());
@@ -1110,8 +1112,12 @@ mod tests {
         );
         let cache = SizeTrackingCache::new_without_metrics_registry("sig_val", SIG_VAL_CACHE_SIZE);
         let eth_chain_id = ChainConfig::default().eth_chain_id;
+        let verify_error = resigned.verify(eth_chain_id).unwrap_err();
 
         validate_signature(&msg, &cache, eth_chain_id).unwrap();
-        assert!(validate_signature(&resigned, &cache, eth_chain_id).is_err());
+        assert_eq!(
+            validate_signature(&resigned, &cache, eth_chain_id),
+            Err(Error::Other(verify_error.to_string()))
+        );
     }
 }
