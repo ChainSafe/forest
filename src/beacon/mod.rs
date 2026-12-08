@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0, MIT
 
 mod drand;
+#[rustfmt::skip]
 mod drand_pb;
 
 pub mod beacon_entries;
