@@ -79,9 +79,6 @@ pub use super::msg_set::{MsgSetLimits, StrictnessPolicy};
 /// Caches owned by [`MessagePool`].
 pub(in crate::message_pool) struct Caches {
     pub(in crate::message_pool) bls_sig: SizeTrackingCache<CidWrapper, Signature>,
-    /// Messages whose signature has been verified, keyed by [`SignedMessage::signed_cid`].
-    /// A hit skips verification, so the key must cover the signature.
-    /// Avoid [`SignedMessage::cid`], which does not cover a BLS signature.
     pub(in crate::message_pool) sig_val: SizeTrackingCache<CidWrapper, ()>,
     pub(in crate::message_pool) key: IdToAddressCache,
     pub(in crate::message_pool) state_nonce: SizeTrackingCache<StateNonceCacheKey, u64>,
@@ -610,6 +607,8 @@ fn validate_signature(
     sig_val_cache: &SizeTrackingCache<CidWrapper, ()>,
     eth_chain_id: u64,
 ) -> Result<(), Error> {
+    // Not `msg.cid()`: a hit skips verification, so the key must cover the signature,
+    // and `cid()` does not cover a BLS signature.
     let cid = msg.signed_cid();
     if sig_val_cache.get(&cid).is_some() {
         return Ok(());
