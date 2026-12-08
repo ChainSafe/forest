@@ -133,6 +133,12 @@ impl TipsetKey {
     }
 }
 
+impl crate::utils::encoding::cbor_gen_array::ArrayLen for TipsetKey {
+    fn array_len(&self) -> usize {
+        self.len()
+    }
+}
+
 impl From<NonEmpty<Cid>> for TipsetKey {
     fn from(mut value: NonEmpty<Cid>) -> Self {
         // When `value.capacity() > value.len()`, it takes more heap memory.

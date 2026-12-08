@@ -207,6 +207,13 @@ pub mod state_compute {
 
     const DO_SPACE_ROOT: &str = "https://forest-snapshots.fra1.cdn.digitaloceanspaces.com/";
 
+    /// Total budget across retries; keep below the 300 s RPC regression test timeout so the download error, naming the snapshot, fires first.
+    pub const SNAPSHOT_DOWNLOAD_RETRY: utils::RetryArgs = utils::RetryArgs {
+        timeout: Some(Duration::from_secs(240)),
+        max_retries: Some(5),
+        delay: Some(Duration::from_secs(1)),
+    };
+
     #[allow(dead_code)]
     pub async fn get_state_compute_snapshot(
         chain: &NetworkChain,
@@ -243,21 +250,11 @@ pub mod state_compute {
         });
 
         let url = Url::parse(&format!("{DO_SPACE_ROOT}{file}"))?;
-        let path = crate::utils::retry(
-            crate::utils::RetryArgs {
-                timeout: Some(Duration::from_secs(30)),
-                max_retries: Some(5),
-                delay: Some(Duration::from_secs(1)),
-            },
-            || {
-                download_file_with_cache(
-                    &url,
-                    &SNAPSHOT_CACHE_DIR,
-                    DownloadFileOption::NonResumable,
-                )
-            },
-        )
-        .await?
+        let path = crate::utils::retry(SNAPSHOT_DOWNLOAD_RETRY, || {
+            download_file_with_cache(&url, &SNAPSHOT_CACHE_DIR, DownloadFileOption::NonResumable)
+        })
+        .await
+        .with_context(|| format!("failed to fetch state test snapshot {file}"))?
         .path;
         #[cfg(test)]
         {
@@ -274,6 +271,11 @@ pub mod state_compute {
         chain: &NetworkChain,
         snapshot: &Path,
     ) -> anyhow::Result<(StateManager, Tipset, Tipset)> {
+        // Without the verifying keys, proof checks fail and the computed state silently diverges.
+        crate::utils::proofs_api::maybe_set_proofs_parameter_cache_dir_env(
+            &crate::cli_shared::default_data_dir(),
+        );
+        crate::utils::proofs_api::ensure_proof_params_downloaded().await?;
         let snap_car = AnyCar::try_from(snapshot)?;
         let ts_next = snap_car.heaviest_tipset()?;
         let db = Arc::new(ManyCar::new(MemoryDB::default()).with_read_only(snap_car)?);

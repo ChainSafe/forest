@@ -13,7 +13,7 @@ use crate::cli_shared::cli::HELP_MESSAGE;
 use crate::networks::generate_actor_bundle;
 use crate::rpc::Client;
 use crate::state_manager::utils::state_compute::{
-    get_state_snapshot_file, list_state_snapshot_files,
+    SNAPSHOT_DOWNLOAD_RETRY, get_state_snapshot_file, list_state_snapshot_files,
 };
 use crate::utils::net::{DownloadFileOption, download_file_with_cache};
 use crate::utils::proofs_api::ensure_proof_params_downloaded;
@@ -21,10 +21,10 @@ use crate::utils::version::FOREST_VERSION_STRING;
 use anyhow::Context as _;
 use clap::Parser;
 use directories::ProjectDirs;
+use futures::StreamExt as _;
+use itertools::Itertools as _;
 use std::borrow::Cow;
 use std::path::PathBuf;
-use std::time::Duration;
-use tokio::task::JoinSet;
 use url::Url;
 
 /// Command-line options for the `forest-dev` binary
@@ -90,27 +90,20 @@ async fn fetch_test_snapshots(actor_bundle: Option<PathBuf>) -> anyhow::Result<(
         println!("Wrote the actors bundle to {}", actor_bundle.display());
     }
 
-    // Prepare state computation and validation snapshots
-    fetch_state_tests().await?;
-
-    // Prepare RPC test snapshots
-    fetch_rpc_tests().await?;
-
-    Ok(())
+    match (fetch_state_tests().await, fetch_rpc_tests().await) {
+        (Err(state), Err(rpc)) => Err(anyhow::anyhow!("{state:#}\n{rpc:#}")),
+        (state, rpc) => state.and(rpc),
+    }
 }
 
 pub async fn fetch_state_tests() -> anyhow::Result<()> {
     let files = list_state_snapshot_files().await?;
-    let mut joinset = JoinSet::new();
-    for file in files {
-        joinset.spawn(async move { get_state_snapshot_file(&file).await });
-    }
-    for result in joinset.join_all().await {
-        if let Err(e) = result {
-            tracing::warn!("{e:#}");
-        }
-    }
-    Ok(())
+    download_all(
+        files
+            .into_iter()
+            .map(|file| async move { get_state_snapshot_file(&file).await }),
+    )
+    .await
 }
 
 async fn fetch_rpc_tests() -> anyhow::Result<()> {
@@ -125,15 +118,25 @@ async fn fetch_rpc_tests() -> anyhow::Result<()> {
                 .to_string()
         })
         .filter(|l| !l.is_empty() && !l.starts_with('#'));
-    let mut joinset = JoinSet::new();
-    for test in tests {
-        joinset.spawn(fetch_rpc_test_snapshot(test.into()));
-    }
-    for result in joinset.join_all().await {
-        if let Err(e) = result {
-            tracing::warn!("{e:#}");
-        }
-    }
+    download_all(tests.map(|test| fetch_rpc_test_snapshot(test.into()))).await
+}
+
+async fn download_all(
+    downloads: impl IntoIterator<Item = impl Future<Output = anyhow::Result<PathBuf>>>,
+) -> anyhow::Result<()> {
+    // Unbounded parallelism splits the bandwidth so thinly that large files never finish.
+    const MAX_CONCURRENT_DOWNLOADS: usize = 8;
+    let errors: Vec<_> = futures::stream::iter(downloads)
+        .buffer_unordered(MAX_CONCURRENT_DOWNLOADS)
+        .filter_map(|result| async move { result.err() })
+        .collect()
+        .await;
+    anyhow::ensure!(
+        errors.is_empty(),
+        "{} snapshot(s) failed to download:\n{}",
+        errors.len(),
+        errors.iter().map(|e| format!("{e:#}")).join("\n")
+    );
     Ok(())
 }
 
@@ -145,16 +148,32 @@ pub async fn fetch_rpc_test_snapshot<'a>(name: Cow<'a, str>) -> anyhow::Result<P
     let project_dir =
         ProjectDirs::from("com", "ChainSafe", "Forest").context("failed to get project dir")?;
     let cache_dir = project_dir.cache_dir().join("test").join("rpc-snapshots");
-    let path = crate::utils::retry(
-        crate::utils::RetryArgs {
-            timeout: Some(Duration::from_secs(30)),
-            max_retries: Some(5),
-            delay: Some(Duration::from_secs(1)),
-        },
-        || download_file_with_cache(&url, &cache_dir, DownloadFileOption::NonResumable),
-    )
+    let path = crate::utils::retry(SNAPSHOT_DOWNLOAD_RETRY, || {
+        download_file_with_cache(&url, &cache_dir, DownloadFileOption::NonResumable)
+    })
     .await
     .with_context(|| format!("failed to fetch rpc test snapshot {name}"))?
     .path;
     Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[tokio::test]
+    async fn download_all_runs_every_download_after_a_failure() {
+        let completed = AtomicUsize::new(0);
+        let downloads = (0..20).map(|i| {
+            let completed = &completed;
+            async move {
+                anyhow::ensure!(i != 0, "download failed");
+                completed.fetch_add(1, Ordering::Relaxed);
+                Ok(PathBuf::new())
+            }
+        });
+        assert!(download_all(downloads).await.is_err());
+        assert_eq!(completed.load(Ordering::Relaxed), 19);
+    }
 }

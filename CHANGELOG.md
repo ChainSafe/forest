@@ -33,6 +33,8 @@
 
 - [#7885](https://github.com/ChainSafe/forest/issues/7885): Added the `--skip-enriched` daemon flag to skip downloading the enriched snapshots when importing a snapshot from a URL.
 
+- [#7414](https://github.com/ChainSafe/forest/issues/7414): Forest now receives Drand beacon entries over `gossipsub` and falls back to HTTP only on a cache miss.
+
 ### Changed
 
 - [#7887](https://github.com/ChainSafe/forest/issues/7887): `forest-cli sync status` and the `forest-tool api compare` report print timestamps in RFC 3339 with a `Z` suffix.
@@ -42,6 +44,8 @@
 ### Removed
 
 ### Fixed
+
+- [#7948](https://github.com/ChainSafe/forest/pull/7948): Block headers and gossip blocks whose arrays exceed 8192 entries or whose PoSt proofs exceed 2 MiB are rejected when decoded, matching Lotus.
 
 - [#7942](https://github.com/ChainSafe/forest/pull/7942): `Filecoin.SyncSubmitBlock` rejects blocks that do not survive a CBOR round trip with an invalid-params error.
 

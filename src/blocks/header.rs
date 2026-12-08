@@ -36,11 +36,14 @@ pub struct RawBlockHeader {
     pub ticket: Option<Ticket>,
     pub election_proof: Option<ElectionProof>,
     /// The verifiable oracle randomness used to elect this block's author leader
+    #[serde(with = "crate::utils::encoding::cbor_gen_array")]
     pub beacon_entries: Vec<BeaconEntry>,
+    #[serde(with = "crate::utils::encoding::cbor_gen_array")]
     pub winning_post_proof: Vec<PoStProof>,
     /// The set of parents this block was based on.
     /// Typically one, but can be several in the case where there were multiple
     /// winning ticket-holders for an epoch
+    #[serde(with = "crate::utils::encoding::cbor_gen_array")]
     pub parents: TipsetKey,
     /// The aggregate chain weight of the parent set
     #[serde(with = "crate::shim::fvm_shared_latest::bigint::bigint_ser")]
@@ -417,6 +420,66 @@ mod tests {
             ..Default::default()
         };
         assert!(header.signing_bytes().is_err());
+    }
+
+    // Positions of the header's array fields, in its CBOR tuple.
+    const BEACON_ENTRIES_FIELD: usize = 3;
+    const WINNING_POST_PROOFS_FIELD: usize = 4;
+    const PARENTS_FIELD: usize = 5;
+
+    /// CBOR of a header whose list field at `index` holds `len` copies of one entry, built as IPLD to bypass the header encoder's limits.
+    fn header_cbor_with_list_len(index: usize, len: usize) -> Vec<u8> {
+        use crate::shim::sector::{PoStProof, RegisteredPoStProof};
+        use ipld_core::ipld::Ipld;
+
+        let header = RawBlockHeader {
+            beacon_entries: vec![BeaconEntry::default()],
+            winning_post_proof: vec![PoStProof::new(RegisteredPoStProof::from(0), vec![])],
+            ..Default::default()
+        };
+        let mut ipld: Ipld = fvm_ipld_encoding::from_slice(&to_vec(&header).unwrap()).unwrap();
+        let Ipld::List(fields) = &mut ipld else {
+            panic!("header is not a list")
+        };
+        let Some(Ipld::List(list)) = fields.get_mut(index) else {
+            panic!("header field {index} is not a list")
+        };
+        *list = vec![list.first().unwrap().clone(); len];
+        to_vec(&ipld).unwrap()
+    }
+
+    #[test]
+    fn beacon_entries_at_lotus_limit_decode() {
+        let cbor = header_cbor_with_list_len(BEACON_ENTRIES_FIELD, 8192);
+        let header = fvm_ipld_encoding::from_slice::<RawBlockHeader>(&cbor).unwrap();
+        assert_eq!(header.beacon_entries.len(), 8192);
+    }
+
+    #[test]
+    fn beacon_entries_over_lotus_limit_do_not_decode() {
+        let cbor = header_cbor_with_list_len(BEACON_ENTRIES_FIELD, 8193);
+        assert!(fvm_ipld_encoding::from_slice::<RawBlockHeader>(&cbor).is_err());
+    }
+
+    #[test]
+    fn winning_post_proofs_over_lotus_limit_do_not_decode() {
+        let cbor = header_cbor_with_list_len(WINNING_POST_PROOFS_FIELD, 8193);
+        assert!(fvm_ipld_encoding::from_slice::<RawBlockHeader>(&cbor).is_err());
+    }
+
+    #[test]
+    fn parents_over_lotus_limit_do_not_decode() {
+        let cbor = header_cbor_with_list_len(PARENTS_FIELD, 8193);
+        assert!(fvm_ipld_encoding::from_slice::<RawBlockHeader>(&cbor).is_err());
+    }
+
+    #[test]
+    fn beacon_entries_over_lotus_limit_do_not_encode() {
+        let header = RawBlockHeader {
+            beacon_entries: vec![BeaconEntry::default(); 8193],
+            ..Default::default()
+        };
+        assert!(to_vec(&header).is_err());
     }
 
     #[test]

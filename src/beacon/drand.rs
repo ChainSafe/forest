@@ -68,6 +68,9 @@ pub struct DrandConfig<'a> {
     pub chain_info: ChainInfo<'a>,
     /// Network type
     pub network_type: DrandNetwork,
+    /// `gossipsub` relays
+    #[serde(default)]
+    pub relays: Vec<libp2p::Multiaddr>,
     /// Whether this beacon's entry cache reports Prometheus metrics.
     #[serde(default)]
     pub register_metrics: bool,
@@ -140,6 +143,14 @@ impl BeaconSchedule {
             out.reverse();
             Ok(out)
         }
+    }
+
+    /// The first unchained beacon in schedule order.
+    pub fn unchained_beacon(&self) -> Option<&DrandBeacon> {
+        self.0.iter().find_map(|point| match &point.beacon {
+            BeaconImpl::Drand(beacon) if beacon.network().is_unchained() => Some(beacon),
+            _ => None,
+        })
     }
 
     pub fn beacon_for_epoch(&self, epoch: ChainEpoch) -> anyhow::Result<(ChainEpoch, &BeaconImpl)> {
@@ -248,6 +259,7 @@ pub struct BeaconEntryJson {
 /// Filecoin chain. Primary use is to satisfy the [Beacon] trait.
 pub struct DrandBeacon {
     servers: Vec<Url>,
+    relays: Vec<libp2p::Multiaddr>,
     hash: String,
     network: DrandNetwork,
 
@@ -269,6 +281,7 @@ impl DrandBeacon {
         const CACHE_SIZE: NonZeroUsize = nonzero!(1000usize);
         Self {
             servers: config.servers.clone(),
+            relays: config.relays.clone(),
             hash: config.chain_info.hash.to_string(),
             network: config.network_type,
             public_key: hex::decode(config.chain_info.public_key.as_ref())
@@ -290,6 +303,37 @@ impl DrandBeacon {
 
     fn is_verified(&self, entry: &BeaconEntry) -> bool {
         self.verified_beacons.get(&entry.round()).as_deref() == Some(entry)
+    }
+
+    /// Hex hash identifying the `drand` network, the suffix of its `gossipsub` topic.
+    pub(crate) fn chain_hash(&self) -> &str {
+        &self.hash
+    }
+
+    pub(crate) fn has_round(&self, round: u64) -> bool {
+        self.verified_beacons.get(&round).is_some()
+    }
+
+    /// Whether some block can carry `round`. Assumes the nv16+ round mapping.
+    pub(crate) fn is_epoch_round(&self, round: u64) -> bool {
+        if !self.network.is_unchained() {
+            return true;
+        }
+        let Some(round_ts) = self.beacon_round_timestamp(round) else {
+            return false;
+        };
+        let Some(since_genesis) = round_ts.checked_sub(self.fil_gen_time) else {
+            // Epoch 1 draws from the last round before the Filecoin genesis.
+            return round_ts.saturating_add(self.interval) > self.fil_gen_time;
+        };
+        let until_epoch_ts =
+            (self.fil_round_time - since_genesis % self.fil_round_time) % self.fil_round_time;
+        until_epoch_ts < self.interval
+    }
+
+    /// `gossipsub` relays publishing this network's rounds.
+    pub(crate) fn relays(&self) -> &[libp2p::Multiaddr] {
+        &self.relays
     }
 
     /// Verify-and-cache a freshly fetched entry: `verify_entries` inserts verified rounds
@@ -315,6 +359,8 @@ impl Beacon for DrandBeacon {
         self.network
     }
 
+    /// Verifies the signature of every entry. Returns `Ok(true)` when all are correct, it
+    /// also caches the round and signature of each entry.
     fn verify_entries<'a>(
         &self,
         entries: &'a [BeaconEntry],
