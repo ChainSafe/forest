@@ -39,7 +39,7 @@ use libp2p::{
     PeerId,
     gossipsub::{MessageAcceptance, MessageId, TopicHash},
 };
-use quick_protobuf::{BytesReader, MessageRead as _};
+use prost::Message as _;
 use tracing::debug;
 
 use super::{Beacon as _, BeaconEntry, BeaconSchedule, DrandBeacon, PublicRandResponse};
@@ -135,13 +135,12 @@ impl DrandGossip {
     fn validate(&mut self, source: PeerId, data: &[u8]) -> ValidationStatus {
         let beacon = self.schedule.unchained_beacon().expect("checked in `new`");
 
-        let mut reader = BytesReader::from_bytes(data);
-        let Ok(response) = PublicRandResponse::from_reader(&mut reader, data) else {
+        let Ok(response) = PublicRandResponse::decode(data) else {
             debug!(%source, "drand entry could not be decoded");
             return ValidationStatus::Malformed;
         };
 
-        let entry = BeaconEntry::new(response.round, response.signature);
+        let entry = BeaconEntry::new(response.round, response.signature.to_vec());
         let round = entry.round();
 
         if !beacon.is_epoch_round(round) {

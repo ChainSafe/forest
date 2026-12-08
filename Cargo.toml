@@ -176,9 +176,9 @@ pretty_assertions = "1"
 prometheus-client = "0.25"
 # Only for `kubert-prometheus-process`, which is still pinned to 0.23. Drop once it publishes a 0.25 build.
 prometheus-client-023 = { package = "prometheus-client", version = "0.23" }
+prost = "0.14"
+prost-codec = "0.4"
 puruspe = "0.4"
-quick-protobuf = "0.8"
-quick-protobuf-codec = "0.3"
 quick_cache = { version = "0.7", features = ["stats"] }
 rand = "0.8"
 rand_chacha = "0.3"

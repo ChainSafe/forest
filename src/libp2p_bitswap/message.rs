@@ -1,7 +1,7 @@
 // Copyright 2019-2026 ChainSafe Systems
 // SPDX-License-Identifier: Apache-2.0, MIT
 
-use super::bitswap_pb::mod_Message::{BlockPresenceType, Wantlist, mod_Wantlist::WantType};
+use super::bitswap_pb::message::{BlockPresenceType, Wantlist, wantlist::WantType};
 use serde::{Deserialize, Serialize};
 
 use crate::libp2p_bitswap::{prefix::Prefix, *};
@@ -101,10 +101,10 @@ impl BitswapMessage {
                 cancel,
             }) => {
                 let wantlist = Wantlist {
-                    entries: vec![bitswap_pb::mod_Message::mod_Wantlist::Entry {
-                        block: cid.to_bytes(),
-                        wantType: ty.into(),
-                        sendDontHave: send_dont_have,
+                    entries: vec![bitswap_pb::message::wantlist::Entry {
+                        block: cid.to_bytes().into(),
+                        want_type: WantType::from(ty).into(),
+                        send_dont_have,
                         cancel,
                         priority: 1,
                     }],
@@ -114,20 +114,21 @@ impl BitswapMessage {
                 msg.wantlist = Some(wantlist);
             }
             Self::Response(cid, BitswapResponse::Have(have)) => {
-                msg.blockPresences
-                    .push(bitswap_pb::mod_Message::BlockPresence {
-                        cid: cid.to_bytes(),
-                        type_pb: if have {
+                msg.block_presences
+                    .push(bitswap_pb::message::BlockPresence {
+                        cid: cid.to_bytes().into(),
+                        r#type: if have {
                             BlockPresenceType::Have
                         } else {
                             BlockPresenceType::DontHave
-                        },
+                        }
+                        .into(),
                     });
             }
             Self::Response(cid, BitswapResponse::Block(bytes)) => {
-                msg.payload.push(bitswap_pb::mod_Message::Block {
-                    prefix: Prefix::from(&cid).to_bytes(),
-                    data: bytes,
+                msg.payload.push(bitswap_pb::message::Block {
+                    prefix: Prefix::from(&cid).to_bytes().into(),
+                    data: bytes.into(),
                 });
             }
         }

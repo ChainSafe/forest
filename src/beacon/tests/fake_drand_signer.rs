@@ -1,7 +1,7 @@
 // Copyright 2019-2026 ChainSafe Systems
 // SPDX-License-Identifier: Apache-2.0, MIT
 
-use quick_protobuf::{BytesReader, MessageRead as _, MessageWrite as _, Writer};
+use prost::Message as _;
 
 use super::drand::new_beacon_quicknet;
 use crate::beacon::signatures::PublicKeyOnG2;
@@ -60,22 +60,17 @@ impl FakeDrandSigner {
     }
 
     fn decode(payload: &[u8]) -> BeaconEntry {
-        let response =
-            PublicRandResponse::from_reader(&mut BytesReader::from_bytes(payload), payload)
-                .unwrap();
-        BeaconEntry::new(response.round, response.signature)
+        let response = PublicRandResponse::decode(payload).unwrap();
+        BeaconEntry::new(response.round, response.signature.to_vec())
     }
 
     /// A gossiped `PublicRandResponse` with any signature.
     pub fn encode_raw(round: u64, signature: &[u8]) -> Vec<u8> {
-        let mut out = Vec::new();
         PublicRandResponse {
             round,
-            signature: signature.to_vec(),
+            signature: signature.to_vec().into(),
         }
-        .write_message(&mut Writer::new(&mut out))
-        .unwrap();
-        out
+        .encode_to_vec()
     }
 
     pub fn beacon(&self) -> DrandBeacon {

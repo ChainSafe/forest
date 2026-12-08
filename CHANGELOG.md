@@ -39,6 +39,8 @@
 
 - [#7887](https://github.com/ChainSafe/forest/issues/7887): `forest-cli sync status` and the `forest-tool api compare` report print timestamps in RFC 3339 with a `Z` suffix.
 
+- [#7951](https://github.com/ChainSafe/forest/pull/7951): Forest now validates the peer-to-peer networking messages it receives from other nodes more strictly, dropping malformed ones instead of partially decoding them. This does not affect the JSON-RPC API.
+
 ### Removed
 
 ### Fixed

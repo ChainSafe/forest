@@ -3462,9 +3462,9 @@ dependencies = [
  "pretty_assertions",
  "prometheus-client 0.23.1",
  "prometheus-client 0.25.2",
+ "prost 0.14.4",
+ "prost-codec",
  "puruspe",
- "quick-protobuf",
- "quick-protobuf-codec",
  "quick_cache",
  "quickcheck",
  "quickcheck_macros",
@@ -7789,28 +7789,6 @@ checksum = "2c9d62b4ad8b456f2ac8a171567bd475cae8cecd53ff5a46fce4f261eef17648"
 dependencies = [
  "lambert_w",
  "num-complex",
-]
-
-[[package]]
-name = "quick-protobuf"
-version = "0.8.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9d6da84cc204722a989e01ba2f6e1e276e190f22263d0cb6ce8526fcdb0d2e1f"
-dependencies = [
- "byteorder",
-]
-
-[[package]]
-name = "quick-protobuf-codec"
-version = "0.3.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "15a0580ab32b169745d7a39db2ba969226ca16738931be152a3209b409de2474"
-dependencies = [
- "asynchronous-codec",
- "bytes",
- "quick-protobuf",
- "thiserror 1.0.69",
- "unsigned-varint",
 ]
 
 [[package]]
