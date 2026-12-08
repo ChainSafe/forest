@@ -14,7 +14,7 @@ use crate::{define_system_states, impl_system, impl_verifier};
 define_system_states!(
     fil_actor_system_state::v19::State,
     // TODO: v20 is not in the crate yet
-    fil_actor_system_state::v20::State
+    fil_actor_system_state::v19::State
 );
 
 impl_system!();

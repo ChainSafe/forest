@@ -24,12 +24,12 @@ impl<BS: Blockstore + ShallowClone> StateMigration<BS> {
         let state_tree = StateTree::new_from_root(store, state)?;
         let system_actor = state_tree.get_required_actor(&Address::SYSTEM_ACTOR)?;
         let system_actor_state = store.get_cbor_required::<SystemStateOld>(&system_actor.state)?;
-    
+
         let current_manifest_data = system_actor_state.builtin_actors;
-    
+
         let current_manifest =
             BuiltinActorManifest::load_v1_actor_list(store, &current_manifest_data)?;
-    
+
         for (name, code) in current_manifest.builtin_actors() {
             let new_code = new_manifest.get(name)?;
             self.add_migrator(code, nil_migrator(new_code))
