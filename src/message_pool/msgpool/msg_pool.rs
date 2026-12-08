@@ -694,12 +694,13 @@ mod tests {
     use crate::db::{DbImpl, MemoryDB};
     use crate::key_management::{KeyStore, KeyStoreConfig, Wallet};
     use crate::message_pool::msgpool::tests::{create_smsg, message_at_gas_floor};
-    use crate::message_pool::provider::Provider;
+    use crate::message_pool::provider::{MpoolProvider, Provider};
     use crate::message_pool::test_provider::TestApi;
     use crate::networks::{ChainConfig, Height};
     use crate::shim::clock::ChainEpoch;
     use crate::shim::econ::TokenAmount;
     use crate::shim::state_tree::{ActorState, StateTree, StateTreeVersion};
+    use crate::state_manager::StateManager;
     use crate::test_utils::dummy_ticket;
     use crate::utils::db::CborStoreExt as _;
 
@@ -1025,6 +1026,7 @@ mod tests {
         let genesis = Tipset::from(CachingBlockHeader::new(RawBlockHeader {
             ticket: dummy_ticket(0),
             state_root: root_a,
+            timestamp: 1, // `StateManager::new` panics on a zero genesis timestamp
             ..Default::default()
         }));
         db.put_cbor_default(genesis.block_headers().first())
@@ -1051,10 +1053,11 @@ mod tests {
         db.put_cbor_default(head.block_headers().first()).unwrap();
 
         let cs = ChainStore::new(db, cfg, genesis.block_headers().first().clone()).unwrap();
+        let provider = MpoolProvider::new(StateManager::new(cs).unwrap());
 
         // f0300 exists in lookback state (root_a) → resolves successfully.
         let result = Provider::resolve_to_deterministic_address_at_finality(
-            &cs,
+            &provider,
             &Address::new_id(300),
             &head,
         )
@@ -1062,8 +1065,12 @@ mod tests {
         assert_eq!(result, bls_a);
 
         // f0400 exists only in head state (root_b), not in lookback → fails.
-        Provider::resolve_to_deterministic_address_at_finality(&cs, &Address::new_id(400), &head)
-            .expect_err("actor only in head state must not resolve via finality lookback");
+        Provider::resolve_to_deterministic_address_at_finality(
+            &provider,
+            &Address::new_id(400),
+            &head,
+        )
+        .expect_err("actor only in head state must not resolve via finality lookback");
     }
 
     /// Lotus prices the admission gas floor at

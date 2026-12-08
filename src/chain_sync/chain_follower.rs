@@ -29,7 +29,7 @@ use crate::{
         validation::GossipBlockValidator,
     },
     libp2p::{NetworkEvent, PubsubMessage, hello::HelloRequest},
-    message_pool::MessagePool,
+    message_pool::{MessagePool, MpoolProvider},
     networks::calculate_expected_epoch,
     prelude::*,
     shim::clock::ChainEpoch,
@@ -92,7 +92,7 @@ pub struct ChainFollower {
     stateless_mode: bool,
 
     /// Message pool
-    mem_pool: MessagePool<ChainStore>,
+    mem_pool: MessagePool<MpoolProvider>,
 }
 
 impl ShallowClone for ChainFollower {
@@ -121,7 +121,7 @@ impl ChainFollower {
         genesis: Tipset,
         net_handler: flume::Receiver<NetworkEvent>,
         stateless_mode: bool,
-        mem_pool: MessagePool<ChainStore>,
+        mem_pool: MessagePool<MpoolProvider>,
     ) -> Self {
         crate::def_is_env_truthy!(cache_disabled, "FOREST_DISABLE_BAD_BLOCK_CACHE");
         let (tipset_sender, tipset_receiver) = flume::bounded(20);
@@ -217,7 +217,7 @@ async fn chain_follower(
     tipset_sender: flume::Sender<FullTipset>,
     tipset_receiver: Arc<flume::Receiver<FullTipset>>,
     network: &SyncNetworkContext,
-    mem_pool: &MessagePool<ChainStore>,
+    mem_pool: &MessagePool<MpoolProvider>,
     sync_status: &SyncStatus,
     genesis: &Tipset,
     stateless_mode: bool,

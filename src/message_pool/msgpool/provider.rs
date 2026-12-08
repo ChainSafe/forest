@@ -16,6 +16,7 @@ use crate::shim::{
     message::Message,
     state_tree::{ActorState, StateTree},
 };
+use crate::state_manager::StateManager;
 use crate::utils::db::CborStoreExt;
 use auto_impl::auto_impl;
 
@@ -63,17 +64,35 @@ pub trait Provider {
     }
 }
 
-impl Provider for ChainStore {
+/// Supplies the message pool with chain data from the chain store and with the state from the
+/// state manager.
+pub struct MpoolProvider {
+    state_manager: StateManager,
+}
+
+impl MpoolProvider {
+    /// Returns a provider that reads through `state_manager` and its chain store.
+    pub fn new(state_manager: StateManager) -> Self {
+        Self { state_manager }
+    }
+
+    fn chain_store(&self) -> &ChainStore {
+        self.state_manager.chain_store()
+    }
+}
+
+impl Provider for MpoolProvider {
     fn subscribe_head_changes(&self) -> flume::Receiver<HeadChanges> {
-        self.subscribe_head_changes()
+        self.chain_store().subscribe_head_changes()
     }
 
     fn get_heaviest_tipset(&self) -> Tipset {
-        self.heaviest_tipset()
+        self.chain_store().heaviest_tipset()
     }
 
     fn put_message(&self, msg: &ChainMessage) -> Result<Cid, Error> {
         let cid = self
+            .chain_store()
             .db()
             .put_cbor_default(msg)
             .map_err(|err| Error::Other(err.to_string()))?;
@@ -81,7 +100,7 @@ impl Provider for ChainStore {
     }
 
     fn get_actor_after(&self, addr: &Address, ts: &Tipset) -> Result<ActorState, Error> {
-        let state = StateTree::new_from_root(self.db(), ts.parent_state())
+        let state = StateTree::new_from_root(self.chain_store().db(), ts.parent_state())
             .map_err(|e| Error::Other(e.to_string()))?;
         Ok(state.get_required_actor(addr)?)
     }
@@ -90,17 +109,17 @@ impl Provider for ChainStore {
         &self,
         h: &CachingBlockHeader,
     ) -> Result<(Vec<Message>, Vec<SignedMessage>), Error> {
-        crate::chain::block_messages(self.db(), h).map_err(|err| err.into())
+        crate::chain::block_messages(self.chain_store().db(), h).map_err(|err| err.into())
     }
 
     fn load_tipset(&self, tsk: &TipsetKey) -> Result<Tipset, Error> {
-        Ok(self.chain_index().load_required_tipset(tsk)?)
+        Ok(self.chain_store().chain_index().load_required_tipset(tsk)?)
     }
 
     fn chain_compute_base_fee(&self, ts: &Tipset) -> Result<TokenAmount, Error> {
-        let smoke_height = self.chain_config().epoch(Height::Smoke);
-        let firehorse_height = self.chain_config().epoch(Height::FireHorse);
-        crate::chain::compute_base_fee(self.db(), ts, smoke_height, firehorse_height)
+        let smoke_height = self.chain_store().chain_config().epoch(Height::Smoke);
+        let firehorse_height = self.chain_store().chain_config().epoch(Height::FireHorse);
+        crate::chain::compute_base_fee(self.chain_store().db(), ts, smoke_height, firehorse_height)
             .map_err(|err| err.into())
     }
 
@@ -109,13 +128,16 @@ impl Provider for ChainStore {
         addr: &Address,
         ts: &Tipset,
     ) -> Result<Address, Error> {
-        ChainStore::resolve_to_deterministic_address_at_finality(self, addr, ts)
+        self.chain_store()
+            .resolve_to_deterministic_address_at_finality(addr, ts)
             .map(AtFinalityResolution::into_address)
             .map_err(|e| Error::Other(e.to_string()))
     }
 
     fn messages_for_tipset(&self, ts: &Tipset) -> Result<Arc<Vec<ChainMessage>>, Error> {
-        ChainStore::messages_for_tipset(self, ts).map_err(Into::into)
+        self.chain_store()
+            .messages_for_tipset(ts)
+            .map_err(Into::into)
     }
 }
 

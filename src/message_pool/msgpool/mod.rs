@@ -15,6 +15,7 @@ pub mod test_provider;
 pub(in crate::message_pool) mod utils;
 
 pub use events::{MpoolSubscriber, MpoolUpdate};
+pub use provider::MpoolProvider;
 
 pub(in crate::message_pool) use utils::recovered_bls_messages;
 
