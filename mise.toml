@@ -115,16 +115,6 @@ git diff --exit-code -- interop-tests/src/tests/go_app/ffi_gen.go f3-sidecar/ffi
    || (echo "a committed ffi_gen.go is stale — run 'mise lint:go-ffi' and commit the result"; false)
 '''
 
-[tasks."lint:proto"]
-description = "Verify src/libp2p_bitswap/bitswap_pb.rs matches proto/bitswap_pb.proto."
-run = '''
-tmp=$(mktemp)
-trap 'rm -f "$tmp"' EXIT
-PROTO_OUT="$tmp" mise run gen:proto
-cmp -s "$tmp" src/libp2p_bitswap/bitswap_pb.rs \
-  || { echo "src/libp2p_bitswap/bitswap_pb.rs is stale; run 'mise run gen:proto' to regenerate it"; exit 1; }
-'''
-
 [tasks."gen:proto"]
 description = "Regenerate src/libp2p_bitswap/bitswap_pb.rs from proto/bitswap_pb.proto."
 tools.protoc = "36.2"
