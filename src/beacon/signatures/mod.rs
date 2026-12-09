@@ -56,30 +56,39 @@ pub fn verify_messages_unchained(
     }
 
     let n_workers = std::cmp::min(rayon::current_num_threads(), n_messages);
-    let Some(Ok(acc)) = messages
+    let random_weights: Vec<blstrs::Scalar> = (0..n_messages)
+        .map(|_| blstrs::Scalar::from(rand::random::<u64>())).collect();
+    
+    let Some((msg_sum, sig_sum)) = messages
         .par_iter()
         .zip(signatures.par_iter())
+        .zip(random_weights.par_iter())
         .chunks(n_messages / n_workers)
         .map(|chunk| {
-            let mut pairing = blstrs::PairingG2G1::new(true, CSUITE_G1);
-            for (message, signature) in chunk {
-                pairing
-                    .aggregate(&public_key, Some(&signature.0), message, &[])
-                    .map_err(map_blst_error)?;
+            let mut hashes = Vec::with_capacity(chunk.len());
+            let mut sigs = Vec::with_capacity(chunk.len());
+            let mut ws = Vec::with_capacity(chunk.len());
+
+            for ((msg, sig), w) in chunk {
+                hashes.push(G1Projective::hash_to_curve(msg, CSUITE_G1, &[]));
+                sigs.push(G1Projective::from(sig.0));
+                ws.push(*w);
             }
-            pairing.commit();
-            anyhow::Ok(pairing)
+            
+            (
+                G1Projective::multi_exp(&hashes, &ws),
+                G1Projective::multi_exp(&sigs, &ws)
+            )
         })
-        .try_reduce_with(|mut acc, pairing| {
-            acc.merge(&pairing).map_err(map_blst_error)?;
-            anyhow::Ok(acc)
-        })
+        .reduce_with(|(m1, s1), (m2, s2)| (m1+m2, s1+s2))
     else {
-        return false;
+        return false
     };
 
-    acc.finalverify(None)
+    blstrs::pairing(&sig_sum.to_affine(), &G2Affine::generator()) == 
+        blstrs::pairing(&msg_sum.to_affine(), &public_key)
 }
+
 
 /// Ported from <https://docs.rs/bls-signatures/0.15.0/src/bls_signatures/signature.rs.html#214>
 pub fn verify_messages_chained(
