@@ -140,7 +140,7 @@ services:
       - lotus-data:${LOTUS_DATA_DIR}
       - filecoin-proofs:${FIL_PROOFS_PARAMETER_CACHE}
       - forest-data:${FOREST_DATA_DIR}
-      - ./forest_config.toml.tpl:/forest/forest_config.toml.tpl
+      - ./forest_config.toml.tpl:/forest/forest_config.toml.tpl:ro,z
     environment:
       <<: *forest-heights
       FIL_PROOFS_PARAMETER_CACHE: ${FIL_PROOFS_PARAMETER_CACHE}
