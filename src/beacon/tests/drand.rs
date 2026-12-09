@@ -9,8 +9,8 @@ use crate::utils::encoding::hex;
 use crate::{
     beacon::mock_beacon::MockBeacon,
     beacon::{
-        Beacon, BeaconEntry, BeaconPoint, BeaconSchedule, ChainInfo, DrandBeacon, DrandConfig,
-        DrandNetwork,
+        Beacon, BeaconEntry, BeaconEntryJson, BeaconPoint, BeaconSchedule, ChainInfo, DrandBeacon,
+        DrandConfig, DrandNetwork,
     },
     networks::{QUICKNET_CHAIN_INFO, mainnet},
     shim::{
@@ -23,6 +23,7 @@ use rstest::rstest;
 use std::borrow::Cow;
 use std::sync::LazyLock;
 use std::time::Duration;
+use url::Url;
 
 /// Serves recorded `quicknet` responses, so no test below reaches a public relay.
 static FAKE_DRAND: LazyLock<FakeDrandServer> =
@@ -56,11 +57,15 @@ pub fn new_beacon_mainnet() -> DrandBeacon {
 }
 
 pub fn new_beacon_quicknet() -> DrandBeacon {
+    new_beacon_quicknet_with_servers(vec![FAKE_DRAND.url().clone()])
+}
+
+fn new_beacon_quicknet_with_servers(servers: Vec<Url>) -> DrandBeacon {
     DrandBeacon::new(
         mainnet::GENESIS_TIMESTAMP,
         EPOCH_DURATION_SECONDS as u64,
         &DrandConfig {
-            servers: vec![FAKE_DRAND.url().clone()],
+            servers,
             chain_info: QUICKNET_CHAIN_INFO,
             network_type: DrandNetwork::Quicknet,
             relays: vec![],
@@ -165,6 +170,37 @@ async fn ask_and_verify_quicknet_beacon_entry_success_2() {
     let e2 = beacon.entry(2).await.unwrap();
     let e3 = beacon.entry(3).await.unwrap();
     assert!(beacon.verify_entries(&[e3, e2], &e1).unwrap());
+}
+
+#[rstest]
+#[case::another_rounds_signature(recorded_round(3).signature)]
+#[case::malformed_signature("deadbeef".into())]
+#[tokio::test]
+async fn entry_skips_a_relay_whose_signature_does_not_verify(#[case] signature: String) {
+    let forged = BeaconEntryJson {
+        signature,
+        ..recorded_round(2)
+    };
+    let beacon = new_beacon_quicknet_with_servers(vec![
+        relay_answering(2, forged),
+        FAKE_DRAND.url().clone(),
+    ]);
+
+    let entry = beacon.entry(2).await.unwrap();
+
+    assert_eq!(hex::encode(entry.signature()), recorded_round(2).signature);
+}
+
+#[tokio::test]
+async fn entry_skips_a_relay_that_answers_another_round() {
+    let beacon = new_beacon_quicknet_with_servers(vec![
+        relay_answering(2, recorded_round(3)),
+        FAKE_DRAND.url().clone(),
+    ]);
+
+    let entry = beacon.entry(2).await.unwrap();
+
+    assert_eq!(entry.round(), 2);
 }
 
 #[quickcheck]
@@ -296,4 +332,22 @@ async fn beacon_entries_for_block_covers_null_rounds_quicknet() {
             "epoch {epoch}, parent {prev_epoch}"
         );
     }
+}
+
+/// Starts a `quicknet` relay that answers a request for `round` with `answer`.
+fn relay_answering(round: u64, answer: BeaconEntryJson) -> Url {
+    FakeDrandServer::start(vec![FakeDrandChain {
+        info: QUICKNET_CHAIN_INFO,
+        rounds: [(round, answer)].into_iter().collect(),
+    }])
+    .url()
+    .clone()
+}
+
+/// A `quicknet` round as a public relay served it.
+fn recorded_round(round: u64) -> BeaconEntryJson {
+    FakeDrandChain::quicknet()
+        .rounds
+        .remove(&round)
+        .expect("round is recorded")
 }
