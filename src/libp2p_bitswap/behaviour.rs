@@ -1,8 +1,9 @@
 // Copyright 2019-2026 ChainSafe Systems
 // SPDX-License-Identifier: Apache-2.0, MIT
 
-use std::sync::Arc;
+use std::{collections::hash_map::Entry, sync::Arc};
 
+use ahash::HashMap;
 use libp2p::{
     PeerId,
     request_response::{self, OutboundRequestId, ProtocolSupport},
@@ -17,11 +18,20 @@ use crate::prelude::ShallowClone;
 /// `libp2p` swarm network behavior event of `bitswap`
 pub type BitswapBehaviourEvent = request_response::Event<BitswapMessages, ()>;
 
+/// Per-peer cap on served bytes awaiting send, like `boxo`'s soft `MaxOutstandingBytesPerPeer`: a response is admitted while
+/// the peer has nothing outstanding, so any block can be served, and excess responses are dropped rather than deferred.
+pub(in crate::libp2p_bitswap) const MAX_OUTSTANDING_SERVED_BYTES_PER_PEER: usize = MAX_BUF_SIZE;
+
+/// Charged on top of each response's payload for the libp2p state it holds while pending, so tiny responses cannot pile up unbounded.
+const SERVED_RESPONSE_OVERHEAD: usize = 1024;
+
 /// A `go-bitswap` compatible protocol that is built on top of
 /// [`request_response::Behaviour`].
 pub struct BitswapBehaviour {
     inner: request_response::Behaviour<BitswapRequestResponseCodec>,
     request_manager: Arc<BitswapRequestManager>,
+    outstanding_served_bytes: HashMap<PeerId, usize>,
+    served_sizes: HashMap<OutboundRequestId, usize>,
 }
 
 impl BitswapBehaviour {
@@ -36,6 +46,8 @@ impl BitswapBehaviour {
         BitswapBehaviour {
             inner: request_response::Behaviour::new(protocols, cfg),
             request_manager: Default::default(),
+            outstanding_served_bytes: Default::default(),
+            served_sizes: Default::default(),
         }
     }
 
@@ -58,20 +70,49 @@ impl BitswapBehaviour {
             .send_request(peer, smallvec![BitswapMessage::Request(request)])
     }
 
-    /// Sends a [`BitswapResponse`] to a peer
+    /// Sends a [`BitswapResponse`] to a peer; returns `None` if the peer already has served bytes outstanding and this response
+    /// would take it past [`MAX_OUTSTANDING_SERVED_BYTES_PER_PEER`].
     pub fn send_response(
         &mut self,
         peer: &PeerId,
-        response: (Cid, BitswapResponse),
-    ) -> OutboundRequestId {
-        match response.1 {
+        (cid, response): (Cid, BitswapResponse),
+    ) -> Option<OutboundRequestId> {
+        let size = SERVED_RESPONSE_OVERHEAD
+            + cid.encoded_len()
+            + match &response {
+                BitswapResponse::Have(..) => 0,
+                BitswapResponse::Block(data) => data.len(),
+            };
+        let outstanding = self
+            .outstanding_served_bytes
+            .get(peer)
+            .copied()
+            .unwrap_or_default();
+        if outstanding > 0 && outstanding + size > MAX_OUTSTANDING_SERVED_BYTES_PER_PEER {
+            debug!(%peer, %cid, "dropping bitswap response: peer's outstanding served bytes over budget");
+            return None;
+        }
+        match response {
             BitswapResponse::Have(..) => metrics::message_counter_outbound_response_have().inc(),
             BitswapResponse::Block(..) => metrics::message_counter_outbound_response_block().inc(),
         };
-        self.inner.send_request(
-            peer,
-            smallvec![BitswapMessage::Response(response.0, response.1)],
-        )
+        *self.outstanding_served_bytes.entry(*peer).or_default() += size;
+        let request_id = self
+            .inner
+            .send_request(peer, smallvec![BitswapMessage::Response(cid, response)]);
+        self.served_sizes.insert(request_id, size);
+        Some(request_id)
+    }
+
+    fn on_outbound_done(&mut self, peer: &PeerId, request_id: &OutboundRequestId) {
+        if let Some(size) = self.served_sizes.remove(request_id)
+            && let Entry::Occupied(mut outstanding) = self.outstanding_served_bytes.entry(*peer)
+        {
+            *outstanding.get_mut() -= size;
+            if *outstanding.get() == 0 {
+                outstanding.remove();
+            }
+        }
     }
 }
 
@@ -202,6 +243,20 @@ impl NetworkBehaviour for BitswapBehaviour {
         &mut self,
         cx: &mut std::task::Context<'_>,
     ) -> std::task::Poll<ToSwarm<Self::ToSwarm, THandlerInEvent<Self>>> {
-        self.inner_mut().poll(cx)
+        let poll = self.inner_mut().poll(cx);
+        if let std::task::Poll::Ready(ToSwarm::GenerateEvent(
+            request_response::Event::Message {
+                peer,
+                message: request_response::Message::Response { request_id, .. },
+                ..
+            }
+            | request_response::Event::OutboundFailure {
+                peer, request_id, ..
+            },
+        )) = &poll
+        {
+            self.on_outbound_done(peer, request_id);
+        }
+        poll
     }
 }
