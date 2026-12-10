@@ -592,6 +592,24 @@ impl RpcMethod<2> for StateLookupRobustAddress {
                     .context("Robust address not found")?;
                     Ok(robust_addr)
                 }
+                init::State::V20(state) => {
+                    let map = fil_actor_init_state::v20::AddressMap::load(
+                        &store,
+                        &state.address_map,
+                        fil_actors_shared::v20::DEFAULT_HAMT_CONFIG,
+                        "address_map",
+                    )
+                    .context("Failed to load address map")?;
+                    map.for_each(|addr, v| {
+                        if *v == id_addr_decoded {
+                            robust_addr = addr.into();
+                            return Ok(());
+                        }
+                        Ok(())
+                    })
+                    .context("Robust address not found")?;
+                    Ok(robust_addr)
+                }
             }
         } else {
             Ok(Address::default())
@@ -3153,6 +3171,18 @@ impl StateGetAllocations {
                         store,
                         &s.address_map,
                         fil_actors_shared::v19::DEFAULT_HAMT_CONFIG,
+                        "address_map",
+                    )?;
+                    map.for_each(|_k, v| {
+                        addresses.insert(Address::new_id(*v));
+                        Ok(())
+                    })?;
+                }
+                init::State::V20(s) => {
+                    let map = fil_actor_init_state::v20::AddressMap::load(
+                        store,
+                        &s.address_map,
+                        fil_actors_shared::v20::DEFAULT_HAMT_CONFIG,
                         "address_map",
                     )?;
                     map.for_each(|_k, v| {

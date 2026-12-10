@@ -85,7 +85,7 @@ actor_state_load_impl!(
 );
 actor_state_load_impl!(
     Init, 0, V0, 8, V8, 9, V9, 10, V10, 11, V11, 12, V12, 13, V13, 14, V14, 15, V15, 16, V16, 17,
-    V17, 18, V18, 19, V19
+    V17, 18, V18, 19, V19, 20, V20
 );
 actor_state_load_impl!(
     Market, 8, V8, 9, V9, 10, V10, 11, V11, 12, V12, 13, V13, 14, V14, 15, V15, 16, V16, 17, V17,
