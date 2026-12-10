@@ -100,7 +100,7 @@ macro_rules! common_power_state_fields {
     }};
 }
 
-macro_rules! power_state_fields_version_15_onwards {
+macro_rules! power_state_fields_with_ramp {
     ($state:expr) => {{
         PowerStateLotusJson {
             ramp_start_epoch: Some($state.ramp_start_epoch),
@@ -110,7 +110,7 @@ macro_rules! power_state_fields_version_15_onwards {
     }};
 }
 
-macro_rules! power_state_fields_version_8_to_14 {
+macro_rules! power_state_fields_without_ramp {
     ($state:expr) => {{
         PowerStateLotusJson {
             ..common_power_state_fields!($state)
@@ -142,9 +142,7 @@ impl HasLotusJson for State {
                 "CronEventQueue": {"/":"baeaaaaa"},
                 "FirstCronEpoch": 0,
                 "Claims": {"/":"baeaaaaa"},
-                "ProofValidationBatch": null,
-                "RampStartEpoch": 0,
-                "RampDurationEpochs": 0
+                "ProofValidationBatch": null
             }),
             State::default_latest_version(
                 BigInt::from(0),
@@ -162,8 +160,6 @@ impl HasLotusJson for State {
                 0,
                 Cid::default(),
                 None,
-                0,
-                0,
             ),
         )]
     }
@@ -186,8 +182,8 @@ impl HasLotusJson for State {
         }
 
         convert_power_state! {
-            power_state_fields_version_8_to_14 for [V8, V9, V10, V11, V12, V13, V14];
-            power_state_fields_version_15_onwards for [V15, V16, V17, V18, V19];
+            power_state_fields_without_ramp for [V8, V9, V10, V11, V12, V13, V14, V20];
+            power_state_fields_with_ramp for [V15, V16, V17, V18, V19];
         }
     }
 
@@ -202,7 +198,7 @@ impl HasLotusJson for State {
             lotus_json.this_epoch_raw_byte_power,
             lotus_json.this_epoch_quality_adj_power,
             lotus_json.this_epoch_pledge_collateral.into(),
-            fil_actors_shared::v19::builtin::reward::smooth::FilterEstimate {
+            fil_actors_shared::v20::builtin::reward::smooth::FilterEstimate {
                 position: lotus_json.this_epoch_qa_power_smoothed.position,
                 velocity: lotus_json.this_epoch_qa_power_smoothed.velocity,
             },
@@ -212,8 +208,6 @@ impl HasLotusJson for State {
             lotus_json.first_cron_epoch,
             lotus_json.claims,
             lotus_json.proof_validation_batch,
-            lotus_json.ramp_start_epoch.unwrap_or(0),
-            lotus_json.ramp_duration_epochs.unwrap_or(0),
         )
     }
 }
