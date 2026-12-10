@@ -18,6 +18,7 @@ pub enum State {
     V17(fil_actor_paych_state::v17::State),
     V18(fil_actor_paych_state::v18::State),
     V19(fil_actor_paych_state::v19::State),
+    V20(fil_actor_paych_state::v20::State),
 }
 
 impl State {
@@ -29,7 +30,7 @@ impl State {
         min_settle_height: ChainEpoch,
         lane_states: cid::Cid,
     ) -> Self {
-        State::V19(fil_actor_paych_state::v19::State {
+        State::V20(fil_actor_paych_state::v20::State {
             from,
             to,
             to_send,

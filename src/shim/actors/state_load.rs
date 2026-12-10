@@ -138,5 +138,7 @@ actor_state_load_impl!(
     18,
     V18,
     19,
-    V19
+    V19,
+    20,
+    V20
 );
