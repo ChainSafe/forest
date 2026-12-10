@@ -52,5 +52,8 @@ pub(crate) fn register_actor_methods(
         ActorVersion::V19 => {
             register_eth_account_reg_version!(registry, cid, fil_actor_ethaccount_state::v19)
         }
+        ActorVersion::V20 => {
+            register_eth_account_reg_version!(registry, cid, fil_actor_ethaccount_state::v20)
+        }
     }
 }
