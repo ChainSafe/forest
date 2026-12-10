@@ -1,6 +1,9 @@
 // Copyright 2019-2026 ChainSafe Systems
 // SPDX-License-Identifier: Apache-2.0, MIT
 
+// Workaround for https://github.com/libp2p/rust-libp2p/issues/6600
+#![allow(unreachable_code)]
+
 use std::{
     cmp,
     collections::VecDeque,
