@@ -9,9 +9,14 @@ use ::cid::Cid;
 #[serde(rename_all = "PascalCase")]
 #[schemars(rename = "SystemState")]
 pub struct SystemStateLotusJson {
-    #[schemars(with = "LotusJson<Cid>")]
-    #[serde(with = "crate::lotus_json")]
-    pub builtin_actors: Cid,
+    /// Absent from actors v20, where the system actor state is empty.
+    #[schemars(with = "LotusJson<Option<Cid>>")]
+    #[serde(
+        with = "crate::lotus_json",
+        skip_serializing_if = "Option::is_none",
+        default
+    )]
+    pub builtin_actors: Option<Cid>,
 }
 
 impl HasLotusJson for State {
@@ -19,35 +24,35 @@ impl HasLotusJson for State {
 
     #[cfg(test)]
     fn snapshots() -> Vec<(serde_json::Value, Self)> {
-        vec![(
-            json!({
-                "BuiltinActors": {
-                   "/": "baeaaaaa"
-               },
-            }),
-            State::default_latest_version(Default::default()),
-        )]
+        vec![
+            (json!({}), State::default_latest_version()),
+            (
+                json!({
+                    "BuiltinActors": {
+                       "/": "baeaaaaa"
+                   },
+                }),
+                State::V19(fil_actor_system_state::v19::State {
+                    builtin_actors: Default::default(),
+                }),
+            ),
+        ]
     }
 
     fn into_lotus_json(self) -> Self::LotusJson {
-        macro_rules! convert_system_state {
-            ($($version:ident),+) => {
-                match self {
-                    $(
-                        State::$version(state) => SystemStateLotusJson {
-                            builtin_actors: state.builtin_actors,
-                        },
-                    )+
-                }
-            };
+        SystemStateLotusJson {
+            builtin_actors: self.builtin_actors_cid().copied(),
         }
-
-        convert_system_state!(V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19)
     }
 
-    // Always return the latest version when deserializing
+    // Returns the latest version that has the shape of the JSON.
     fn from_lotus_json(lotus_json: Self::LotusJson) -> Self {
-        State::default_latest_version(lotus_json.builtin_actors)
+        match lotus_json.builtin_actors {
+            Some(builtin_actors) => {
+                State::V19(fil_actor_system_state::v19::State { builtin_actors })
+            }
+            None => State::default_latest_version(),
+        }
     }
 }
 crate::test_snapshots!(State);
