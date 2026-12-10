@@ -7,7 +7,7 @@
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
-use crate::cid_collections::CidHashMap;
+use crate::cid_collections::{CidHashMap, CidHashSet};
 use crate::prelude::*;
 use crate::utils::misc::env::env_or_default_logged;
 use ahash::HashSet;
@@ -161,7 +161,13 @@ impl BitswapRequestManager {
         let serve_response_tx = self.serve_response_tx.clone();
         task::spawn_blocking(move || {
             let _permit = permit;
-            for request in requests.into_iter().take(MAX_WANTLIST_ENTRIES_SERVED) {
+            // Each duplicate of a large block would otherwise queue another full copy of it.
+            let mut seen = CidHashSet::default();
+            for request in requests
+                .into_iter()
+                .take(MAX_WANTLIST_ENTRIES_SERVED)
+                .filter(|request| seen.insert(request.cid))
+            {
                 if let Some(response) = handle_inbound_request(&store, &request)
                     && serve_response_tx
                         .send((peer, request.cid, response))
