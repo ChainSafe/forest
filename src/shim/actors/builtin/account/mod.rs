@@ -25,6 +25,7 @@ pub enum State {
     V17(fil_actor_account_state::v17::State),
     V18(fil_actor_account_state::v18::State),
     V19(fil_actor_account_state::v19::State),
+    V20(fil_actor_account_state::v20::State),
 }
 
 impl State {
@@ -33,6 +34,6 @@ impl State {
     }
 
     pub fn default_latest_version(address: fvm_shared4::address::Address) -> Self {
-        State::V19(fil_actor_account_state::v19::State { address })
+        State::V20(fil_actor_account_state::v20::State { address })
     }
 }
