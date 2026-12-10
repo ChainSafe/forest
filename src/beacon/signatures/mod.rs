@@ -6,7 +6,7 @@ mod signature_impls;
 
 use bls_signatures::Error;
 use blstrs::{G1Affine, G1Projective, G2Affine, G2Projective};
-use group::{Curve, Group as _, prime::PrimeCurveAffine};
+use group::{Curve, prime::PrimeCurveAffine};
 use rayon::prelude::*;
 
 // re-exports
@@ -53,38 +53,15 @@ pub fn verify_messages_unchained(
         return false;
     }
 
-    // Each entry is scaled by a fresh secret random weight before summing, so the single
-    // pairing check holds only when every signature is valid on its own.
-    let weights: Vec<blstrs::Scalar> = (0..n_messages)
-        .map(|_| blstrs::Scalar::from(rand::random::<u64>()))
-        .collect();
-    let n_workers = std::cmp::min(rayon::current_num_threads(), n_messages);
-    let (msg_sum, sig_sum) = messages
+    // Verified one by one: an aggregate check accepts forged entries whose errors cancel out.
+    messages
         .par_iter()
         .zip(signatures.par_iter())
-        .zip(weights.par_iter())
-        .chunks(n_messages / n_workers)
-        .map(|chunk| {
-            let mut hashes = Vec::with_capacity(chunk.len());
-            let mut sigs = Vec::with_capacity(chunk.len());
-            let mut weights = Vec::with_capacity(chunk.len());
-            for ((msg, sig), weight) in chunk {
-                hashes.push(G1Projective::hash_to_curve(msg, CSUITE_G1, &[]));
-                sigs.push(G1Projective::from(sig.0));
-                weights.push(*weight);
-            }
-            (
-                G1Projective::multi_exp(&hashes, &weights),
-                G1Projective::multi_exp(&sigs, &weights),
-            )
+        .all(|(message, signature)| {
+            let hash = G1Projective::hash_to_curve(message, CSUITE_G1, &[]).to_affine();
+            blstrs::pairing(signature, &G2Affine::generator())
+                == blstrs::pairing(&hash, &public_key)
         })
-        .reduce(
-            || (G1Projective::identity(), G1Projective::identity()),
-            |(m1, s1), (m2, s2)| (m1 + m2, s1 + s2),
-        );
-
-    blstrs::pairing(&sig_sum.to_affine(), &G2Affine::generator())
-        == blstrs::pairing(&msg_sum.to_affine(), &public_key)
 }
 
 /// Ported from <https://docs.rs/bls-signatures/0.15.0/src/bls_signatures/signature.rs.html#214>
