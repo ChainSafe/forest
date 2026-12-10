@@ -840,23 +840,39 @@ impl SyncStateMachine {
         self.stateless_mode || db.has(tipset.parent_state()).unwrap_or(false)
     }
 
+    fn is_on_heaviest_chain(&self, key: &TipsetKey, epoch: ChainEpoch) -> bool {
+        matches!(
+            self.cs.chain_index().tipset_by_height_blocking(
+                epoch,
+                self.cs.heaviest_tipset(),
+                ResolveNullTipset::TakeOlder,
+            ),
+            Ok(Some(ts)) if ts.key() == key
+        )
+    }
+
     fn is_ready_for_validation(&self, tipset: &FullTipset) -> bool {
         if self.stateless_mode || tipset.key() == self.cs.genesis_tipset().key() {
             // Skip validation in stateless mode and for genesis tipset
             true
         } else if let Ok(parent_ts) = load_full_tipset(&self.cs, tipset.parents()) {
             let head_ts = self.cs.heaviest_tipset();
-            // Treat post-head-epoch tipsets as not validated to fix <https://github.com/ChainSafe/forest/issues/5677>
-            // basically, the follow task should always start from the current head which could be manually set
-            // to an old one. When a post-head-epoch tipset is considered validated, it could mess up the state machine
-            // in some edge cases and the node ends up being stuck with ever-empty sync task queue as reported
-            // in <https://github.com/ChainSafe/forest/issues/5679>.
-            if parent_ts.key() == head_ts.key() {
+            // A parent whose blocks all passed validation is ready at any epoch; `ChainSetHead` unmarks
+            // the blocks above a head it moves back.
+            if parent_ts.key() == head_ts.key()
+                || parent_ts
+                    .blocks()
+                    .iter()
+                    .all(|b| self.cs.is_block_validated(b.cid()))
+            {
                 true
             } else if parent_ts.epoch() >= head_ts.epoch() {
+                // Sync must continue from the current head, which `ChainSetHead` may have moved back.
                 false
             } else {
+                // Fetched tipsets are stored before validation and the child picks its own `parent_state`.
                 self.is_parent_validated(tipset)
+                    && self.is_on_heaviest_chain(parent_ts.key(), parent_ts.epoch())
             }
         } else {
             false
@@ -889,12 +905,7 @@ impl SyncStateMachine {
         }
 
         // Skip if tipset is part of the current chain.
-        if let Ok(Some(ts)) = self.cs.chain_index().tipset_by_height_blocking(
-            tipset.epoch(),
-            self.cs.heaviest_tipset(),
-            ResolveNullTipset::TakeOlder,
-        ) && ts.key() == tipset.key()
-        {
+        if self.is_on_heaviest_chain(tipset.key(), tipset.epoch()) {
             return;
         }
 
@@ -991,7 +1002,7 @@ impl SyncStateMachine {
                 error!("Error putting tipset: {e}");
                 return false;
             }
-        } else if let Err(e) = self.cs.set_heaviest_tipset(tipset) {
+        } else if let Err(e) = self.cs.maybe_update_heaviest(tipset) {
             error!("Error setting heaviest tipset: {e}");
             return false;
         }
@@ -1520,6 +1531,135 @@ mod tests {
             rx.try_recv().unwrap(),
             (block_cid, BlockValidationOutcome::Rejected)
         );
+    }
+
+    /// Canonical chain `genesis -> a -> b` with `b` as head, plus `p`, a stored sibling of `a`
+    /// that was never validated.
+    fn setup_with_unvalidated_sibling() -> (ChainStore, Chain4U<Arc<MemoryDB>>, CachingBlockHeader)
+    {
+        let (cs, c4u) = setup();
+        let db = cs.db_owned();
+        chain4u! {
+            from [genesis_header] in c4u;
+            [a = dummy_node(&db, 1)] -> [b = dummy_node(&db, 2)]
+        };
+        chain4u! {
+            from [genesis_header] in c4u;
+            [p = dummy_node(&db, 1)]
+        };
+        let _ = a;
+        cs.set_heaviest_tipset(Tipset::from(b.clone())).unwrap();
+        (cs, c4u, p.clone().into())
+    }
+
+    fn task_for_incoming_block(cs: &ChainStore, block: CachingBlockHeader) -> SyncTask {
+        let mut state_machine =
+            SyncStateMachine::new(cs.shallow_clone(), Default::default(), false);
+        state_machine.update(SyncEvent::NewFullTipsets(vec![single_block_tipset(block)]));
+        state_machine.tasks().0.into_iter().next().unwrap()
+    }
+
+    #[test]
+    fn child_of_unvalidated_stored_parent_is_not_validated() {
+        let (cs, c4u, p_header) = setup_with_unvalidated_sibling();
+        let db = cs.db_owned();
+        // The child names a state root the node holds, though it is not the state after `p`.
+        chain4u! { from [p] in c4u; [c = dummy_node(&db, 2)] };
+        assert_eq!(
+            task_for_incoming_block(&cs, c.clone().into()),
+            SyncTask::FetchTipset(TipsetKey::from(nunny::vec![*p_header.cid()]), 2)
+        );
+    }
+
+    #[test]
+    fn child_of_validated_off_chain_parent_is_validated() {
+        let (cs, c4u, p_header) = setup_with_unvalidated_sibling();
+        let db = cs.db_owned();
+        chain4u! { from [p] in c4u; [c = dummy_node(&db, 2)] };
+        cs.mark_block_as_validated(p_header.cid());
+        assert_eq!(
+            task_for_incoming_block(&cs, c.clone().into()),
+            SyncTask::ValidateTipset {
+                tipset: single_block_tipset(c.clone().into()),
+                is_proposed_head: true,
+            }
+        );
+    }
+
+    #[test]
+    fn child_of_validated_parent_at_head_epoch_is_validated() {
+        let (cs, c4u, _) = setup_with_unvalidated_sibling();
+        let db = cs.db_owned();
+        chain4u! { from [a] in c4u; [s = dummy_node(&db, 2)] -> [c = dummy_node(&db, 3)] };
+        cs.mark_block_as_validated(&s.cid());
+        assert_eq!(
+            task_for_incoming_block(&cs, c.clone().into()),
+            SyncTask::ValidateTipset {
+                tipset: single_block_tipset(c.clone().into()),
+                is_proposed_head: true,
+            }
+        );
+    }
+
+    /// Head `b` with weight 2 and its stored sibling `p` with weight `p_weight`, over a state with
+    /// non-zero power so that tipset weights compute.
+    fn setup_weighted_sibling(p_weight: i64) -> (ChainStore, Tipset, FullTipset) {
+        let (cs, c4u) = setup();
+        let db = cs.db_owned();
+        let mut power = fil_actor_power_state::v19::State::new(&db).unwrap();
+        power.total_quality_adj_power = 1.into();
+        let proof = crate::shim::sector::RegisteredPoStProofV4::StackedDRGWindow2KiBV1P1;
+        let info = fil_actor_miner_state::v19::MinerInfo::new(0, 0, vec![], vec![], vec![], proof)
+            .unwrap();
+        let miner = fil_actor_miner_state::v19::State::new(
+            &Default::default(),
+            &db,
+            db.put_cbor_default(&info).unwrap(),
+            0,
+            0,
+        )
+        .unwrap();
+        let state_root = crate::test_utils::miner_and_power_state_root(
+            &db,
+            crate::shim::address::Address::new_id(1000),
+            &miner,
+            &power,
+        );
+        let node = |weight: i64| HeaderBuilder {
+            state_root: state_root.into(),
+            weight: BigInt::from(weight).into(),
+            election_proof: Some(crate::blocks::ElectionProof {
+                win_count: 1,
+                ..Default::default()
+            })
+            .into(),
+            ..Default::default()
+        };
+        chain4u! { from [genesis_header] in c4u; [b = node(2)] };
+        chain4u! { from [genesis_header] in c4u; [p = node(p_weight)] };
+        let head = Tipset::from(b.clone());
+        cs.set_heaviest_tipset(head.clone()).unwrap();
+        (cs, head, single_block_tipset(p.clone().into()))
+    }
+
+    fn mark_validated_off_head(cs: &ChainStore, tipset: FullTipset) {
+        let mut state_machine =
+            SyncStateMachine::new(cs.shallow_clone(), Default::default(), false);
+        assert!(state_machine.try_mark_tipset_as_validated(tipset, false));
+    }
+
+    #[test]
+    fn validated_lighter_tipset_does_not_become_head() {
+        let (cs, head, p) = setup_weighted_sibling(1);
+        mark_validated_off_head(&cs, p);
+        assert_eq!(cs.heaviest_tipset().key(), head.key());
+    }
+
+    #[test]
+    fn validated_heavier_tipset_becomes_head() {
+        let (cs, _, p) = setup_weighted_sibling(3);
+        mark_validated_off_head(&cs, p.clone());
+        assert_eq!(cs.heaviest_tipset().key(), p.key());
     }
 
     #[test]

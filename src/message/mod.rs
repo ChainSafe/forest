@@ -43,16 +43,14 @@ pub trait MessageRead {
     fn gas_fee_cap(&self) -> &TokenAmount;
     /// gets gas premium for the message.
     fn gas_premium(&self) -> &TokenAmount;
-    /// This method returns the effective gas premium claimable by the miner
-    /// given the supplied base fee. This method is not used anywhere except the `Eth` API.
-    ///
-    /// Filecoin clamps the gas premium at `gas_fee_cap` - `base_fee`, if lower than the
-    /// specified premium. Returns 0 if `gas_fee_cap` is less than `base_fee`.
+    /// Returns the gas premium claimable by the miner given the supplied base fee:
+    /// `min(gas_premium, max(gas_fee_cap - base_fee, 0))`, as Lotus
+    /// [`EffectiveGasPremium`](https://github.com/filecoin-project/lotus/blob/v1.39.1/chain/types/message.go#L231-L242).
     fn effective_gas_premium(&self, base_fee: &TokenAmount) -> TokenAmount {
-        let available = self.gas_fee_cap() - base_fee;
         // It's possible that storage providers may include messages with gasFeeCap less than the baseFee
         // In such cases, their reward should be viewed as zero
-        available.clamp(TokenAmount::zero(), self.gas_premium().clone())
+        let available = (self.gas_fee_cap() - base_fee).max(TokenAmount::zero());
+        self.gas_premium().clone().min(available)
     }
 }
 
@@ -198,11 +196,14 @@ mod tests {
     #[case::premium_well_below_headroom(8, 19, 10, 10)]
     #[case::fee_cap_below_base_fee(123456, 123455, 123455, 0)]
     #[case::premium_capped_by_headroom(123456, 1234567, 1111112, 1111111)]
+    // Lotus passes a negative premium through.
+    #[case::negative_premium(8, 16, -1, -1)]
+    #[case::negative_premium_fee_cap_below_base_fee(8, 7, -1, -1)]
     fn test_effective_gas_premium(
         #[case] base_fee: u64,
         #[case] gas_fee_cap: u64,
-        #[case] gas_premium: u64,
-        #[case] expected: u64,
+        #[case] gas_premium: i64,
+        #[case] expected: i64,
     ) {
         let msg = Message::builder()
             .gas_fee_cap(TokenAmount::from_atto(gas_fee_cap))
