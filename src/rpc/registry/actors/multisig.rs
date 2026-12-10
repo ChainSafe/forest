@@ -6,8 +6,8 @@ use crate::shim::message::MethodNum;
 use cid::Cid;
 use fil_actors_shared::actor_versions::ActorVersion;
 
-// Macro for version 8 that doesn't have UniversalReceiverHook
-macro_rules! register_multisig_v8 {
+// Macro for version 8 and then version 20 onwards that doesn't have UniversalReceiverHook
+macro_rules! register_multisig_without_receiver_hook {
     ($registry:expr, $code_cid:expr, $state_version:path) => {{
         use $state_version::{
             AddSignerParams, ChangeNumApprovalsThresholdParams, ConstructorParams,
@@ -79,7 +79,9 @@ pub(crate) fn register_actor_methods(
     version: ActorVersion,
 ) {
     match version {
-        ActorVersion::V8 => register_multisig_v8!(registry, cid, fil_actor_multisig_state::v8),
+        ActorVersion::V8 => {
+            register_multisig_without_receiver_hook!(registry, cid, fil_actor_multisig_state::v8)
+        }
         ActorVersion::V9 => register_multisig_v9_plus!(registry, cid, fil_actor_multisig_state::v9),
         ActorVersion::V10 => {
             register_multisig_v9_plus!(registry, cid, fil_actor_multisig_state::v10)
@@ -110,6 +112,9 @@ pub(crate) fn register_actor_methods(
         }
         ActorVersion::V19 => {
             register_multisig_v9_plus!(registry, cid, fil_actor_multisig_state::v19)
+        }
+        ActorVersion::V20 => {
+            register_multisig_without_receiver_hook!(registry, cid, fil_actor_multisig_state::v20)
         }
     }
 }

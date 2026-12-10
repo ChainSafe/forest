@@ -97,7 +97,7 @@ actor_state_load_impl!(
 );
 actor_state_load_impl!(
     Multisig, 8, V8, 9, V9, 10, V10, 11, V11, 12, V12, 13, V13, 14, V14, 15, V15, 16, V16, 17, V17,
-    18, V18, 19, V19
+    18, V18, 19, V19, 20, V20
 );
 actor_state_load_impl!(
     Power, 8, V8, 9, V9, 10, V10, 11, V11, 12, V12, 13, V13, 14, V14, 15, V15, 16, V16, 17, V17,
