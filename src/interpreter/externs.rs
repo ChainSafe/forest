@@ -154,8 +154,8 @@ impl ForestExterns {
         if h1 == h2 {
             bail!("no consensus fault: submitted blocks are the same: {h1:?}, {h2:?}");
         };
-        // Decode without `end()` so trailing bytes are ignored, as Lotus's
-        // `UnmarshalCBOR(bytes.NewReader(b))` does (chain/vm/fvm.go).
+
+        // Decode the `CachingBlockHeader` and ignoring any remaining trailing bytes
         let bh_1 = CachingBlockHeader::deserialize(&mut Deserializer::from_slice(h1))?;
         let bh_2 = CachingBlockHeader::deserialize(&mut Deserializer::from_slice(h2))?;
 
