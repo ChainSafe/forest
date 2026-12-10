@@ -6,7 +6,7 @@ mod signature_impls;
 
 use bls_signatures::Error;
 use blstrs::{G1Affine, G1Projective, G2Affine, G2Projective};
-use group::{Curve, prime::PrimeCurveAffine};
+use group::{Curve, Group as _, prime::PrimeCurveAffine};
 use rayon::prelude::*;
 
 // re-exports
@@ -28,7 +28,6 @@ pub struct PublicKeyOnG2(pub(crate) G2Projective);
 #[derive(Debug, Clone, Eq, PartialEq, derive_more::Deref)]
 pub struct SignatureOnG1(pub(crate) G1Affine);
 
-/// Ported from <https://docs.rs/bls-signatures/0.15.0/src/bls_signatures/signature.rs.html#214>
 pub fn verify_messages_unchained(
     public_key: &PublicKeyOnG2,
     messages: &[&[u8]],
@@ -43,8 +42,7 @@ pub fn verify_messages_unchained(
     }
 
     let public_key: G2Affine = public_key.to_affine();
-    // zero key & single message should fail
-    if n_messages == 1 && public_key.is_identity().into() {
+    if public_key.is_identity().into() {
         return false;
     }
 
@@ -55,40 +53,39 @@ pub fn verify_messages_unchained(
         return false;
     }
 
+    // Each entry is scaled by a fresh secret random weight before summing, so the single
+    // pairing check holds only when every signature is valid on its own.
+    let weights: Vec<blstrs::Scalar> = (0..n_messages)
+        .map(|_| blstrs::Scalar::from(rand::random::<u64>()))
+        .collect();
     let n_workers = std::cmp::min(rayon::current_num_threads(), n_messages);
-    let random_weights: Vec<blstrs::Scalar> = (0..n_messages)
-        .map(|_| blstrs::Scalar::from(rand::random::<u64>())).collect();
-    
-    let Some((msg_sum, sig_sum)) = messages
+    let (msg_sum, sig_sum) = messages
         .par_iter()
         .zip(signatures.par_iter())
-        .zip(random_weights.par_iter())
+        .zip(weights.par_iter())
         .chunks(n_messages / n_workers)
         .map(|chunk| {
             let mut hashes = Vec::with_capacity(chunk.len());
             let mut sigs = Vec::with_capacity(chunk.len());
-            let mut ws = Vec::with_capacity(chunk.len());
-
-            for ((msg, sig), w) in chunk {
+            let mut weights = Vec::with_capacity(chunk.len());
+            for ((msg, sig), weight) in chunk {
                 hashes.push(G1Projective::hash_to_curve(msg, CSUITE_G1, &[]));
                 sigs.push(G1Projective::from(sig.0));
-                ws.push(*w);
+                weights.push(*weight);
             }
-            
             (
-                G1Projective::multi_exp(&hashes, &ws),
-                G1Projective::multi_exp(&sigs, &ws)
+                G1Projective::multi_exp(&hashes, &weights),
+                G1Projective::multi_exp(&sigs, &weights),
             )
         })
-        .reduce_with(|(m1, s1), (m2, s2)| (m1+m2, s1+s2))
-    else {
-        return false
-    };
+        .reduce(
+            || (G1Projective::identity(), G1Projective::identity()),
+            |(m1, s1), (m2, s2)| (m1 + m2, s1 + s2),
+        );
 
-    blstrs::pairing(&sig_sum.to_affine(), &G2Affine::generator()) == 
-        blstrs::pairing(&msg_sum.to_affine(), &public_key)
+    blstrs::pairing(&sig_sum.to_affine(), &G2Affine::generator())
+        == blstrs::pairing(&msg_sum.to_affine(), &public_key)
 }
-
 
 /// Ported from <https://docs.rs/bls-signatures/0.15.0/src/bls_signatures/signature.rs.html#214>
 pub fn verify_messages_chained(

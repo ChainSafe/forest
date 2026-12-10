@@ -69,17 +69,83 @@ mod quicknet {
 
     #[test]
     fn test_verify_messages_quicknet_batch_rejects_offsetting_forgeries() {
+        let (messages, mut signatures) = mainnet_block_batch();
         let delta = G1Projective::from(signature_2());
-        let forged_2: SignatureOnG1 = (G1Projective::from(signature_2()) + delta).into();
-        let forged_3: SignatureOnG1 = (G1Projective::from(signature_3()) - delta).into();
-        assert!(!pk().verify(message(2), &forged_2));
-        assert!(!pk().verify(message(3), &forged_3));
+        let first = signatures.first_mut().unwrap();
+        *first = (G1Projective::from(first.clone()) + delta).into();
+        let last = signatures.last_mut().unwrap();
+        *last = (G1Projective::from(last.clone()) - delta).into();
 
-        let messages = [message(2), message(3)];
-        assert!(!pk().verify_batch(
-            &messages.iter().map(AsRef::as_ref).collect_vec(),
-            &[&forged_2, &forged_3]
-        ));
+        let messages = messages.iter().map(AsRef::as_ref).collect_vec();
+        let signatures = signatures.iter().collect_vec();
+        assert!(!pk().verify(messages.first().unwrap(), signatures.first().unwrap()));
+        assert!(!pk().verify(messages.last().unwrap(), signatures.last().unwrap()));
+        assert!(!pk().verify_batch(&messages, &signatures));
+    }
+
+    #[test]
+    fn test_verify_messages_quicknet_identity_key_rejected() {
+        let pk = PublicKeyOnG2::from(G2Projective::identity());
+        let identity = SignatureOnG1::from(G1Projective::identity());
+        for n in 1..=3 {
+            let messages = (1..=n).map(message).collect_vec();
+            let signatures = vec![&identity; messages.len()];
+            assert!(!pk.verify_batch(
+                &messages.iter().map(AsRef::as_ref).collect_vec(),
+                &signatures
+            ));
+        }
+    }
+
+    /// Beacon entries of mainnet blocks that follow a null round, so each block carries two rounds.
+    /// Blocks: 4000212 `bafy2bzacedo3soew73ucqiclem5mfcigrquhycnrimm3u6yj3o6kj7ponq57m`,
+    /// 4000481 `bafy2bzacecfwsbcqeqtm42n2augr6uqenoxbyrdlztthn23dv6stpr2sz3w4q`,
+    /// 4000528 `bafy2bzaceayijdrc6ffkhhc7ggkuhvqp64vryv3vzoruvc5lrzyvmzoqltd6o`.
+    fn mainnet_block_batch() -> (Vec<impl AsRef<[u8]>>, Vec<SignatureOnG1>) {
+        let entry = |round, signature| BeaconEntry::new(round, hex::decode(signature).unwrap());
+        let entries = vec![
+            vec![
+                entry(
+                    8503112,
+                    "a86482e22033546a3d2cdcfe93066abdb80dadd84c293de3f12ee9220ad3ba63f34973687530017d0bd91c28e16c8171",
+                ),
+                entry(
+                    8503122,
+                    "a4ddefa71364969bb26efde5495e15f4301a5e4fabb5bc35d858610899d66cd56eda44db019644cea87525019197fbd5",
+                ),
+            ],
+            vec![
+                entry(
+                    8505802,
+                    "875483f0b1bb123ec57d1290458e88260308ccfc747f04a203acfc260bdbabe158845824d648f99faacb70e3d4dd64c4",
+                ),
+                entry(
+                    8505812,
+                    "8fbab11023868f6a3d6be4ec58209235017d562a70656081d5f960c96e3f676ceb7e7d90d007e2734b490e00521f1c77",
+                ),
+            ],
+            vec![
+                entry(
+                    8506272,
+                    "b0efce129e966fd2856e7be872085d6892ceeca2ea40de2c60355d1142f49e0f9e869d9d1d17d949010c4b64240ddc7a",
+                ),
+                entry(
+                    8506282,
+                    "8f7d9e36080be9513ef0e8b9797e8b1c2f3ff8ad20cb6f87f27d6bdcf90c0aab21979e2cb2b2284f885ff4f848cfa659",
+                ),
+            ],
+        ];
+
+        entries
+            .into_iter()
+            .flatten()
+            .map(|e| {
+                (
+                    message(e.round()),
+                    SignatureOnG1::from_bytes(e.signature()).unwrap(),
+                )
+            })
+            .unzip()
     }
 
     // https://api.drand.sh/52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971/info
