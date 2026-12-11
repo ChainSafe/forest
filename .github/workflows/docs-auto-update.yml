@@ -18,7 +18,7 @@ jobs:
         run: |
           cd docs/docs/users/reference
           ./generate_cli_md.sh docker > cli.md
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       - run: mise docs:format
       # This is needed in order to have the commits signed.
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0

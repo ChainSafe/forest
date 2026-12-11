@@ -26,7 +26,7 @@
     "@docusaurus/preset-classic": "^3.10.2",
     "@docusaurus/theme-mermaid": "^3.10.2",
     "@easyops-cn/docusaurus-search-local": "^0.55.3",
-    "mermaid": "^12.4.0",
+    "mermaid": "^12.4.1",
     "prettier": "^3.10.1",
     "prism-react-renderer": "^2.4.1",
     "react": "^19.3.1",

@@ -3,6 +3,7 @@
 
 #[cfg(test)]
 mod tests {
+    use crate::libp2p_bitswap::MAX_OUTSTANDING_SERVED_BYTES_PER_PEER;
     use crate::libp2p_bitswap::request_manager::{
         BitswapRequestManager, MAX_CONCURRENT_INBOUND_WANTLIST_SERVES, MAX_WANTLIST_ENTRIES_SERVED,
     };
@@ -13,7 +14,9 @@ mod tests {
     use ahash::HashMap;
     use cid::Cid;
     use futures::StreamExt;
-    use libp2p::{Multiaddr, PeerId, Swarm, multiaddr::Protocol, swarm::SwarmEvent};
+    use libp2p::{
+        Multiaddr, PeerId, Swarm, multiaddr::Protocol, request_response, swarm::SwarmEvent,
+    };
     use libp2p_swarm_test::SwarmExt as _;
     use parking_lot::RwLock;
     use rand::Rng;
@@ -114,6 +117,70 @@ mod tests {
         take_serve_responses(&rm, MAX_WANTLIST_ENTRIES_SERVED).await;
         // ...and serving stops there: nothing past the cap is produced.
         assert_no_serve_response(&rm, "serving must not exceed the per-message entry cap").await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn serve_dedups_repeated_wantlist_entries() {
+        let rm = Arc::new(BitswapRequestManager::default());
+        let store = TestStore::default();
+        let block = new_random_block().unwrap();
+        store.insert(&block).unwrap();
+
+        let requests = vec![BitswapRequest::new_block(*block.cid()); MAX_WANTLIST_ENTRIES_SERVED];
+        rm.serve_inbound_requests(&store, PeerId::random(), requests);
+
+        take_serve_responses(&rm, 1).await;
+        assert_no_serve_response(&rm, "a repeated CID must be served once").await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn served_bytes_budget_is_released_when_send_ends() {
+        let (mut server, _, _) = create_swarm().await.unwrap();
+        let (mut client, client_peer_id, _) = create_swarm().await.unwrap();
+        server.connect(&mut client).await;
+        tokio::spawn(client.loop_on_next());
+        // Has no address, so its send ends in `OutboundFailure`.
+        let unreachable_peer_id = PeerId::random();
+        // Over budget once charged, but still fits a message.
+        let block = || {
+            let data = vec![0; MAX_OUTSTANDING_SERVED_BYTES_PER_PEER - 1024];
+            (random_cid(), BitswapResponse::Block(data))
+        };
+
+        let bitswap = server.behaviour_mut();
+        bitswap.send_response(&client_peer_id, block()).unwrap();
+        assert!(bitswap.send_response(&client_peer_id, block()).is_none());
+        bitswap
+            .send_response(&unreachable_peer_id, block())
+            .unwrap();
+        assert!(
+            bitswap
+                .send_response(&unreachable_peer_id, block())
+                .is_none()
+        );
+
+        let (mut sent, mut failed) = (false, false);
+        tokio::time::timeout(TIMEOUT, async {
+            while !(sent && failed) {
+                match server.next_behaviour_event().await {
+                    request_response::Event::Message {
+                        message: request_response::Message::Response { .. },
+                        ..
+                    } => sent = true,
+                    request_response::Event::OutboundFailure { .. } => failed = true,
+                    _ => {}
+                }
+            }
+        })
+        .await
+        .expect("served blocks did not finish sending");
+        let bitswap = server.behaviour_mut();
+        assert!(bitswap.send_response(&client_peer_id, block()).is_some());
+        assert!(
+            bitswap
+                .send_response(&unreachable_peer_id, block())
+                .is_some()
+        );
     }
 
     // Concurrent serves are bounded; wantlists past the cap are dropped, not
