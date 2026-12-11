@@ -288,7 +288,7 @@ where
         validate_signature(msg, &self.caches.sig_val, self.chain_config.eth_chain_id)?;
 
         let expected_sequence = self.get_state_sequence(&msg.from(), cur_ts).await?;
-        let sender_actor = self.api.get_actor_after(&msg.from(), cur_ts)?;
+        let sender_actor = self.api.get_actor_at(&msg.from(), cur_ts.parent_state())?;
 
         validate_with_state(
             msg,
@@ -314,7 +314,8 @@ where
     {
         let cur_ts = self.current_tipset();
         let publish = self.validate_for_pool(&msg, &cur_ts, local).await?;
-        let strictness = if local {
+        // Untrusted pushes are local but still get the strict nonce gap checks.
+        let strictness = if local && trust_policy == TrustPolicy::Trusted {
             StrictnessPolicy::Relaxed
         } else {
             StrictnessPolicy::Strict
@@ -405,7 +406,7 @@ where
             return Ok(cached);
         }
 
-        let actor = self.api.get_actor_after(addr, cur_ts)?;
+        let actor = self.api.get_actor_at(addr, cur_ts.parent_state())?;
         let mut next_nonce = actor.sequence;
 
         let resolved = self
@@ -694,12 +695,13 @@ mod tests {
     use crate::db::{DbImpl, MemoryDB};
     use crate::key_management::{KeyStore, KeyStoreConfig, Wallet};
     use crate::message_pool::msgpool::tests::{create_smsg, message_at_gas_floor};
-    use crate::message_pool::provider::Provider;
+    use crate::message_pool::provider::{MpoolProvider, Provider};
     use crate::message_pool::test_provider::TestApi;
     use crate::networks::{ChainConfig, Height};
     use crate::shim::clock::ChainEpoch;
     use crate::shim::econ::TokenAmount;
     use crate::shim::state_tree::{ActorState, StateTree, StateTreeVersion};
+    use crate::state_manager::StateManager;
     use crate::test_utils::dummy_ticket;
     use crate::utils::db::CborStoreExt as _;
 
@@ -861,7 +863,7 @@ mod tests {
 
         let state_seq = mpool
             .api
-            .get_actor_after(&id_addr, &cur_ts)
+            .get_actor_at(&id_addr, cur_ts.parent_state())
             .unwrap()
             .sequence;
         let resolved_for_id = mpool.resolve_to_key(&id_addr, &cur_ts).await.unwrap();
@@ -1025,6 +1027,7 @@ mod tests {
         let genesis = Tipset::from(CachingBlockHeader::new(RawBlockHeader {
             ticket: dummy_ticket(0),
             state_root: root_a,
+            timestamp: 1, // `StateManager::new` panics on a zero genesis timestamp
             ..Default::default()
         }));
         db.put_cbor_default(genesis.block_headers().first())
@@ -1051,10 +1054,11 @@ mod tests {
         db.put_cbor_default(head.block_headers().first()).unwrap();
 
         let cs = ChainStore::new(db, cfg, genesis.block_headers().first().clone()).unwrap();
+        let provider = MpoolProvider::new(StateManager::new(cs).unwrap());
 
         // f0300 exists in lookback state (root_a) → resolves successfully.
         let result = Provider::resolve_to_deterministic_address_at_finality(
-            &cs,
+            &provider,
             &Address::new_id(300),
             &head,
         )
@@ -1062,8 +1066,12 @@ mod tests {
         assert_eq!(result, bls_a);
 
         // f0400 exists only in head state (root_b), not in lookback → fails.
-        Provider::resolve_to_deterministic_address_at_finality(&cs, &Address::new_id(400), &head)
-            .expect_err("actor only in head state must not resolve via finality lookback");
+        Provider::resolve_to_deterministic_address_at_finality(
+            &provider,
+            &Address::new_id(400),
+            &head,
+        )
+        .expect_err("actor only in head state must not resolve via finality lookback");
     }
 
     /// Lotus prices the admission gas floor at

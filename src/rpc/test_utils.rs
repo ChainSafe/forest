@@ -9,7 +9,7 @@ use crate::chain_sync::network_context::SyncNetworkContext;
 use crate::db::MemoryDB;
 use crate::key_management::{KeyStore, KeyStoreConfig};
 use crate::libp2p::{NetworkMessage, PeerManager};
-use crate::message_pool::{MessagePool, MpoolPushGuards};
+use crate::message_pool::{MessagePool, MpoolProvider, MpoolPushGuards};
 use crate::networks::ChainConfig;
 use crate::rpc::RPCState;
 use crate::rpc::eth::filter::EthEventHandler;
@@ -49,10 +49,10 @@ impl RPCState {
     ) -> anyhow::Result<(Arc<Self>, flume::Receiver<NetworkMessage>)> {
         let (network_send, network_rx) = flume::bounded(5);
         let (tipset_send, _) = flume::bounded(5);
-        let state_manager = StateManager::new(chain_store.shallow_clone())?;
+        let state_manager = StateManager::new(chain_store)?;
         let mut services = JoinSet::new();
         let mpool = MessagePool::new(
-            chain_store,
+            MpoolProvider::new(state_manager.shallow_clone()),
             network_send.clone(),
             Default::default(),
             state_manager.chain_config().clone(),

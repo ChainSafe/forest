@@ -3896,7 +3896,7 @@ async fn debug_trace_transaction(
     let execution_trace = entry
         .invoc_result
         .execution_trace
-        .clone()
+        .as_ref()
         .context("no execution trace for transaction")?;
 
     let mut env = trace::base_environment(&state, &entry.invoc_result.msg.from()).map_err(|e| {
@@ -4004,7 +4004,7 @@ impl RpcMethod<3> for EthTraceCall {
         {
             let mut env = trace::base_environment(&post_state, &msg.from())
                 .context("failed to create trace environment")?;
-            trace::build_traces(&mut env, &[], exec_trace)?;
+            trace::build_traces(&mut env, &[], &exec_trace)?;
             trace_results.trace = env.traces;
         }
 
