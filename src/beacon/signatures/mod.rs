@@ -53,7 +53,6 @@ pub fn verify_messages_unchained(
         return false;
     }
 
-    // Verified one by one: an aggregate check accepts forged entries whose errors cancel out.
     messages
         .par_iter()
         .zip(signatures.par_iter())
