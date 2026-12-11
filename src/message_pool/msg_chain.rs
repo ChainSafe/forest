@@ -8,7 +8,7 @@ use std::{
 
 use crate::message::{MessageRead as _, SignedMessage};
 use crate::networks::ChainConfig;
-use crate::shim::{address::Address, econ::TokenAmount, gas::Gas};
+use crate::shim::{address::Address, econ::TokenAmount, gas::Gas, state_tree::ActorState};
 use crate::{
     blocks::{BLOCK_MESSAGE_LIMIT, Tipset},
     shim::crypto::SignatureType,
@@ -19,10 +19,7 @@ use slotmap::{SlotMap, new_key_type};
 use tracing::warn;
 
 use super::errors::Error;
-use crate::message_pool::{
-    provider::Provider,
-    utils::{get_gas_perf, get_gas_reward},
-};
+use crate::message_pool::utils::{get_gas_perf, get_gas_reward};
 
 new_key_type! {
     pub struct NodeKey;
@@ -389,18 +386,15 @@ impl std::default::Default for MsgChainNode {
     }
 }
 
-pub(in crate::message_pool) fn create_message_chains<T>(
-    api: &T,
+pub(in crate::message_pool) fn create_message_chains(
+    get_actor: impl FnOnce(&Address) -> Result<ActorState, Error>,
     actor: &Address,
     mset: &HashMap<u64, SignedMessage>,
     base_fee: &TokenAmount,
     ts: &Tipset,
     chains: &mut Chains,
     chain_config: &ChainConfig,
-) -> Result<(), Error>
-where
-    T: Provider,
-{
+) -> Result<(), Error> {
     // collect all messages and sort
     let mut msgs: Vec<SignedMessage> = mset.values().cloned().collect();
     msgs.sort_by_key(|v| v.sequence());
@@ -413,9 +407,12 @@ where
     //   limit
     // - the total gasReward cannot exceed the actor's balance; drop all messages
     //   that exceed the balance
-    let Ok(actor_state) = api.get_actor_after(actor, ts) else {
-        tracing::warn!("failed to load actor state, not building chain for {actor}");
-        return Ok(());
+    let actor_state = match get_actor(actor) {
+        Ok(actor_state) => actor_state,
+        Err(e) => {
+            tracing::warn!("failed to load actor state, not building chain for {actor}: {e}");
+            return Ok(());
+        }
     };
     let mut cur_seq = actor_state.sequence;
     let mut balance: TokenAmount = TokenAmount::from(&actor_state.balance);
