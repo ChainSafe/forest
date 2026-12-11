@@ -64,6 +64,9 @@ impl<T: Provider> MessagePool<T> {
     pub(in crate::message_pool) async fn run_republish_cycle(&self) -> Result<(), Error> {
         let ts = self.cur_tipset.read().shallow_clone();
 
+        // The last cycle's messages must not trigger an early republish, even if this one fails.
+        self.republish.replace_with([]);
+
         // Only republish messages from local addresses, i.e., transactions which
         // were sent to this node directly.
         let local: Vec<Address> = self.local_addrs.read().iter().copied().collect();

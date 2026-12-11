@@ -310,6 +310,29 @@ pub mod tests {
         assert_eq!(mpool.api.executed_tipsets(), 0);
     }
 
+    /// When the state after the pool's tipset cannot be loaded, republish forgets the messages
+    /// of its last cycle.
+    #[tokio::test]
+    async fn republish_that_fails_forgets_its_last_cycle() {
+        let TestMpool {
+            mpool,
+            mut wallet,
+            sender,
+            target,
+            network_rx: _network_rx,
+            ..
+        } = make_test_setup();
+        let msg = create_smsg(&target, &sender, &mut wallet, 0, 1000000, 1);
+        mpool.push(msg.clone()).await.unwrap();
+        mpool.run_republish_cycle().await.unwrap();
+        assert!(mpool.republish.was_republished(&msg.cid()));
+
+        mpool.api.fail_execution();
+        mpool.run_republish_cycle().await.unwrap_err();
+
+        assert!(!mpool.republish.was_republished(&msg.cid()));
+    }
+
     #[tokio::test]
     async fn test_revert_messages() {
         let tma = TestApi::default();
