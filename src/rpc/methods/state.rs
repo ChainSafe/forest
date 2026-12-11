@@ -1079,6 +1079,10 @@ impl RpcMethod<2> for StateMinerAvailableBalance {
                 s.check_vested_funds(ctx.db(), ts.epoch())?.into(),
                 s.get_available_balance(&actor_balance.into())?.into(),
             ),
+            miner::State::V20(s) => (
+                s.check_vested_funds(ctx.db(), ts.epoch())?.into(),
+                s.get_available_balance(&actor_balance.into())?.into(),
+            ),
             miner::State::V18(s) => (
                 s.check_vested_funds(ctx.db(), ts.epoch())?.into(),
                 s.get_available_balance(&actor_balance.into())?.into(),
@@ -2528,6 +2532,20 @@ impl StateSectorPreCommitInfo {
                     })
                     .context("failed to iterate over precommitted sectors")
             }
+            miner::State::V20(s) => {
+                let precommitted = fil_actor_miner_state::v20::PreCommitMap::load(
+                    store,
+                    &s.pre_committed_sectors,
+                    fil_actor_miner_state::v20::PRECOMMIT_CONFIG,
+                    "precommits",
+                )?;
+                precommitted
+                    .for_each(|_k, v| {
+                        sectors.push(v.info.sector_number);
+                        Ok(())
+                    })
+                    .context("failed to iterate over precommitted sectors")
+            }
         }?;
 
         Ok(sectors)
@@ -2689,6 +2707,20 @@ impl StateSectorPreCommitInfo {
                     store,
                     &s.pre_committed_sectors,
                     fil_actor_miner_state::v19::PRECOMMIT_CONFIG,
+                    "precommits",
+                )?;
+                precommitted
+                    .for_each(|_k, v| {
+                        infos.push(v.info.clone().into());
+                        Ok(())
+                    })
+                    .context("failed to iterate over precommitted sectors")
+            }
+            miner::State::V20(s) => {
+                let precommitted = fil_actor_miner_state::v20::PreCommitMap::load(
+                    store,
+                    &s.pre_committed_sectors,
+                    fil_actor_miner_state::v20::PRECOMMIT_CONFIG,
                     "precommits",
                 )?;
                 precommitted
