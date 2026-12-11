@@ -265,7 +265,7 @@ impl HasLotusJson for State {
                 1,
                 BigInt::from(1),
                 TokenAmount::from_atto(1).into(),
-                fil_actors_shared::v19::builtin::reward::smooth::FilterEstimate {
+                fil_actors_shared::v20::builtin::reward::smooth::FilterEstimate {
                     position: BigInt::from(1),
                     velocity: BigInt::from(1),
                 },
@@ -274,7 +274,7 @@ impl HasLotusJson for State {
                 TokenAmount::from_atto(1).into(),
                 TokenAmount::from_atto(1).into(),
                 TokenAmount::from_atto(1).into(),
-                vec![fil_actor_reward_state::v19::StreamAccrual {
+                vec![fil_actor_reward_state::v20::StreamAccrual {
                     id: 2,
                     amount: TokenAmount::from_atto(1).into(),
                 }],
@@ -304,7 +304,7 @@ impl HasLotusJson for State {
 
         convert_reward_state! {
             v8_to_v18_reward_state_fields for [V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18];
-            v19_plus_reward_state_fields for [V19];
+            v19_plus_reward_state_fields for [V19, V20];
         }
     }
 
@@ -316,7 +316,7 @@ impl HasLotusJson for State {
             lotus_json.effective_network_time,
             lotus_json.effective_baseline_power,
             lotus_json.this_epoch_reward.into(),
-            fil_actors_shared::v19::builtin::reward::smooth::FilterEstimate {
+            fil_actors_shared::v20::builtin::reward::smooth::FilterEstimate {
                 position: lotus_json.this_epoch_reward_smoothed.position,
                 velocity: lotus_json.this_epoch_reward_smoothed.velocity,
             },
