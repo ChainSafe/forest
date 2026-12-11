@@ -85,7 +85,7 @@ fn trace_err_msg(trace: &ExecutionTrace) -> Option<TraceError> {
 pub fn build_traces(
     env: &mut Environment,
     address: &[i64],
-    trace: ExecutionTrace,
+    trace: &ExecutionTrace,
 ) -> anyhow::Result<()> {
     let (trace, recurse_into) = build_trace(env, address, trace)?;
 
@@ -116,7 +116,7 @@ pub fn build_traces(
         traces: env.traces.clone(),
         ..Environment::default()
     };
-    for subcall in recurse_into.subcalls.into_iter() {
+    for subcall in recurse_into.subcalls.iter() {
         let mut new_address = address.to_vec();
         new_address.push(sub_env.subtrace_count);
         build_traces(&mut sub_env, &new_address, subcall)?;
@@ -132,11 +132,11 @@ pub fn build_traces(
 // `build_trace` processes the passed execution trace and updates the environment, if necessary.
 //
 // On success, it returns a trace to add (or `None` to skip) and the trace to recurse into (or `None` to skip).
-pub fn build_trace(
+pub fn build_trace<'t>(
     env: &mut Environment,
     address: &[i64],
-    trace: ExecutionTrace,
-) -> anyhow::Result<(Option<EthTrace>, Option<ExecutionTrace>)> {
+    trace: &'t ExecutionTrace,
+) -> anyhow::Result<(Option<EthTrace>, Option<&'t ExecutionTrace>)> {
     // This function first assumes that the call is a "native" call, then handles all the "not
     // native" cases. If we get any unexpected results in any of these special cases, we just
     // keep the "native" interpretation and move on.
@@ -185,7 +185,7 @@ pub fn build_trace(
             let method = InitMethod::from_u64(trace.msg.method);
             match method {
                 Some(InitMethod::Exec) | Some(InitMethod::Exec4) => {
-                    return trace_native_create(env, address, &trace);
+                    return trace_native_create(env, address, trace);
                 }
                 _ => (),
             }
@@ -196,7 +196,7 @@ pub fn build_trace(
                 Some(EAMMethod::Create)
                 | Some(EAMMethod::Create2)
                 | Some(EAMMethod::CreateExternal) => {
-                    return trace_eth_create(env, address, &trace);
+                    return trace_eth_create(env, address, trace);
                 }
                 _ => (),
             }
@@ -214,10 +214,10 @@ pub fn build_trace(
     // respect to the EAM), we only care about the ones relevant DELEGATECALL and can _ignore_
     // all the others.
     if env.is_evm && trace.msg.method > 0 && trace.msg.method < 1024 {
-        return trace_evm_private(env, address, &trace);
+        return trace_evm_private(env, address, trace);
     }
 
-    Ok((Some(trace_native_call(env, address, &trace)?), Some(trace)))
+    Ok((Some(trace_native_call(env, address, trace)?), Some(trace)))
 }
 
 // Build an EthTrace for a "call" with the given input & output.
@@ -281,36 +281,36 @@ fn trace_native_call(
 
 // Build an EthTrace for a "call", parsing the inputs & outputs as an EVM call (falling back on
 // treating it as a native call).
-fn trace_evm_call(
+fn trace_evm_call<'t>(
     env: &mut Environment,
     address: &[i64],
-    trace: ExecutionTrace,
-) -> anyhow::Result<(EthTrace, ExecutionTrace)> {
+    trace: &'t ExecutionTrace,
+) -> anyhow::Result<(EthTrace, &'t ExecutionTrace)> {
     let input = match decode_payload(&trace.msg.params, trace.msg.params_codec) {
         Ok(value) => value,
         Err(err) => {
             debug!("failed to decode contract invocation payload: {err:#}");
-            return Ok((trace_native_call(env, address, &trace)?, trace));
+            return Ok((trace_native_call(env, address, trace)?, trace));
         }
     };
     let output = match decode_payload(&trace.msg_rct.r#return, trace.msg_rct.return_codec) {
         Ok(value) => value,
         Err(err) => {
             debug!("failed to decode contract invocation return: {err:#}");
-            return Ok((trace_native_call(env, address, &trace)?, trace));
+            return Ok((trace_native_call(env, address, trace)?, trace));
         }
     };
-    Ok((trace_call(env, address, &trace, input, output)?, trace))
+    Ok((trace_call(env, address, trace, input, output)?, trace))
 }
 
 // Build an EthTrace for a native "create" operation. This should only be called with an
 // ExecutionTrace is an Exec or Exec4 method invocation on the Init actor.
 
-fn trace_native_create(
+fn trace_native_create<'t>(
     env: &mut Environment,
     address: &[i64],
-    trace: &ExecutionTrace,
-) -> anyhow::Result<(Option<EthTrace>, Option<ExecutionTrace>)> {
+    trace: &'t ExecutionTrace,
+) -> anyhow::Result<(Option<EthTrace>, Option<&'t ExecutionTrace>)> {
     if trace.msg.read_only.unwrap_or_default() {
         // "create" isn't valid in a staticcall, so we just skip this trace
         // (couldn't have created an actor anyways).
@@ -389,7 +389,7 @@ fn trace_native_create(
             error: trace_err_msg(trace),
             ..EthTrace::default()
         }),
-        Some(sub_trace.clone()),
+        Some(sub_trace),
     ))
 }
 
@@ -424,11 +424,11 @@ fn decode_create_via_eam(trace: &ExecutionTrace) -> anyhow::Result<(Vec<u8>, Opt
 
 // Build an EthTrace for an EVM "create" operation. This should only be called with an
 // ExecutionTrace for a Create, Create2, or CreateExternal method invocation on the EAM.
-fn trace_eth_create(
+fn trace_eth_create<'t>(
     env: &mut Environment,
     address: &[i64],
-    trace: &ExecutionTrace,
-) -> anyhow::Result<(Option<EthTrace>, Option<ExecutionTrace>)> {
+    trace: &'t ExecutionTrace,
+) -> anyhow::Result<(Option<EthTrace>, Option<&'t ExecutionTrace>)> {
     // Same as the Init actor case above, see the comment there.
     if trace.msg.read_only.unwrap_or_default() {
         return Ok((None, None));
@@ -506,17 +506,17 @@ fn trace_eth_create(
             error: trace_err_msg(trace),
             ..EthTrace::default()
         }),
-        Some(sub_trace.clone()),
+        Some(sub_trace),
     ))
 }
 
 // Build an EthTrace for a "private" method invocation from the EVM. This should only be called with
 // an ExecutionTrace from an EVM instance and on a method between 1 and 1023 inclusive.
-fn trace_evm_private(
+fn trace_evm_private<'t>(
     env: &mut Environment,
     address: &[i64],
-    trace: &ExecutionTrace,
-) -> anyhow::Result<(Option<EthTrace>, Option<ExecutionTrace>)> {
+    trace: &'t ExecutionTrace,
+) -> anyhow::Result<(Option<EthTrace>, Option<&'t ExecutionTrace>)> {
     // The EVM actor implements DELEGATECALL by:
     //
     // 1. Asking the callee for its bytecode by calling it on the GetBytecode method.
@@ -596,7 +596,7 @@ fn trace_evm_private(
                     error: trace_err_msg(trace),
                     ..EthTrace::default()
                 }),
-                Some(trace.clone()),
+                Some(trace),
             ))
         }
         _ => {
@@ -627,7 +627,7 @@ impl TipsetTraceEntry {
                 )
             })?;
         if let Some(ref execution_trace) = self.invoc_result.execution_trace {
-            build_traces(&mut env, &[], execution_trace.clone())?;
+            build_traces(&mut env, &[], execution_trace)?;
         }
         Ok(env.traces)
     }
