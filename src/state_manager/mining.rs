@@ -60,11 +60,7 @@ impl StateManager {
 
         // No active consensus faults.
         let info = miner_state.info(self.db())?;
-        if base_tipset.epoch() <= info.consensus_fault_elapsed {
-            return Ok(false);
-        }
-
-        Ok(true)
+        Ok(base_tipset.epoch() > info.consensus_fault_elapsed)
     }
 
     pub async fn miner_get_base_info(
