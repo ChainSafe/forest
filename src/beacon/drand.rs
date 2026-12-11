@@ -336,24 +336,27 @@ impl DrandBeacon {
         &self.relays
     }
 
-    /// Returns a freshly fetched entry if it is for `round` and its signature verifies.
-    /// `verify_entries` inserts verified rounds into `verified_beacons`. Only unchained rounds
-    /// verify standalone, so chained ones are skipped.
-    fn check_fetched_entry(&self, round: u64, entry: BeaconEntry) -> anyhow::Result<BeaconEntry> {
-        // Callers assume the entry is for the round they asked for. Round 0 is served
-        // as "latest", so it answers with a different round by design:
-        // <https://github.com/drand/drand/blob/v2.1.6/handler/http/server.go#L367>
+    /// Returns a freshly fetched entry if it is for `round` and, on an unchained network, its
+    /// signature verifies; `verify_entries` then caches it in `verified_beacons`. A chained
+    /// entry cannot be verified on its own, so it is returned unverified.
+    ///
+    /// Round 0 is exempt from the round check, since `drand` serves it as "latest".
+    fn check_and_cache_fetched_entry(
+        &self,
+        round: u64,
+        entry: BeaconEntry,
+    ) -> anyhow::Result<BeaconEntry> {
         anyhow::ensure!(
             round == 0 || entry.round() == round,
             "drand returned round {} for round {round}",
             entry.round()
         );
         if self.network.is_unchained() {
-            anyhow::ensure!(
-                self.verify_entries(std::slice::from_ref(&entry), &entry)?,
-                "drand round {} failed verification",
-                entry.round()
-            );
+            match self.verify_entries(std::slice::from_ref(&entry), &entry) {
+                Ok(true) => {}
+                Ok(false) => anyhow::bail!("drand round {} failed verification", entry.round()),
+                Err(e) => anyhow::bail!("drand round {} failed verification: {e:#}", entry.round()),
+            }
         }
         Ok(entry)
     }
@@ -460,7 +463,7 @@ impl Beacon for DrandBeacon {
             let mut errors = vec![];
             for url in urls {
                 let fetched = fetch_entry_from_url(url).await;
-                match fetched.and_then(|entry| beacon.check_fetched_entry(round, entry)) {
+                match fetched.and_then(|entry| beacon.check_and_cache_fetched_entry(round, entry)) {
                     Ok(e) => return Ok(e),
                     Err(e) => errors.push(e),
                 }
