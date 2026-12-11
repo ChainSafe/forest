@@ -27,6 +27,8 @@
 
 ### Breaking
 
+- [#7999](https://github.com/ChainSafe/forest/pull/7999): Untrusted message pool pushes (`Filecoin.MpoolPushUntrusted`, `Filecoin.MpoolBatchPushUntrusted`, `eth_sendRawTransactionUntrusted`) reject nonces more than 4 ahead of the sender's next nonce.
+
 - [#7887](https://github.com/ChainSafe/forest/issues/7887): `Filecoin.AuthNew` returns an error when `expirationSecs` puts the expiry before 1970 or past the year 9999; previously a pre-1970 expiry produced a token that never expires, and some far-future values crashed the node.
 
 ### Added

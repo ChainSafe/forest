@@ -314,7 +314,8 @@ where
     {
         let cur_ts = self.current_tipset();
         let publish = self.validate_for_pool(&msg, &cur_ts, local).await?;
-        let strictness = if local {
+        // Untrusted pushes are local but still get the strict nonce gap checks.
+        let strictness = if local && trust_policy == TrustPolicy::Trusted {
             StrictnessPolicy::Relaxed
         } else {
             StrictnessPolicy::Strict
