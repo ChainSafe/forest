@@ -54,7 +54,6 @@ pub fn verify_messages_unchained(
     }
 
     messages
-        .par_iter()
         .zip(signatures.par_iter())
         .all(|(message, signature)| {
             let hash = G1Projective::hash_to_curve(message, CSUITE_G1, &[]).to_affine();
