@@ -67,15 +67,12 @@ pub trait Provider {
 
 /// Supplies the message pool with chain data from the chain store and the state from the
 /// state manager.
+#[derive(derive_more::Constructor)]
 pub struct MpoolProvider {
     state_manager: StateManager,
 }
 
 impl MpoolProvider {
-    pub fn new(state_manager: StateManager) -> Self {
-        Self { state_manager }
-    }
-
     fn chain_store(&self) -> &ChainStore {
         self.state_manager.chain_store()
     }
