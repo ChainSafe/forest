@@ -242,9 +242,6 @@ impl RpcMethod<1> for MpoolPushUntrusted {
         (message,): Self::Params,
         _: &http::Extensions,
     ) -> Result<Self::Ok, ServerError> {
-        // Lotus implements a few extra sanity checks that we skip. We skip them
-        // because those checks aren't used for messages received from peers and
-        // therefore aren't safety critical.
         let cid = ctx.mpool.push_untrusted(message).await?;
         Ok(cid)
     }
@@ -266,10 +263,13 @@ impl RpcMethod<1> for MpoolBatchPushUntrusted {
     async fn handle(
         ctx: Ctx,
         (messages,): Self::Params,
-        ext: &http::Extensions,
+        _: &http::Extensions,
     ) -> Result<Self::Ok, ServerError> {
-        // Alias of MpoolBatchPush.
-        MpoolBatchPush::handle(ctx, (messages,), ext).await
+        let mut cids = Vec::with_capacity(messages.len());
+        for msg in messages {
+            cids.push(ctx.mpool.push_untrusted(msg).await?);
+        }
+        Ok(cids)
     }
 }
 

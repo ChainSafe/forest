@@ -497,6 +497,72 @@ pub mod tests {
     }
 
     #[tokio::test]
+    async fn push_untrusted_rejects_nonce_gap_above_max() {
+        let TestMpool {
+            mpool,
+            mut wallet,
+            sender,
+            target,
+            services: _services,
+            network_rx: _network_rx,
+        } = make_test_setup();
+
+        let msg = create_smsg(
+            &target,
+            &sender,
+            wallet.borrow_mut(),
+            msg_set::MAX_NONCE_GAP + 1,
+            1000000,
+            1,
+        );
+        assert_eq!(mpool.push_untrusted(msg).await, Err(Error::NonceGap));
+    }
+
+    #[tokio::test]
+    async fn push_untrusted_accepts_nonce_gap_within_max() {
+        let TestMpool {
+            mpool,
+            mut wallet,
+            sender,
+            target,
+            services: _services,
+            network_rx: _network_rx,
+        } = make_test_setup();
+
+        let msg = create_smsg(
+            &target,
+            &sender,
+            wallet.borrow_mut(),
+            msg_set::MAX_NONCE_GAP,
+            1000000,
+            1,
+        );
+        mpool.push_untrusted(msg).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn push_accepts_nonce_gap_above_max() {
+        let TestMpool {
+            mpool,
+            mut wallet,
+            sender,
+            target,
+            services: _services,
+            network_rx: _network_rx,
+        } = make_test_setup();
+
+        let msg = create_smsg(
+            &target,
+            &sender,
+            wallet.borrow_mut(),
+            msg_set::MAX_NONCE_GAP + 1,
+            1000000,
+            1,
+        );
+        mpool.push(msg).await.unwrap();
+    }
+
+    #[tokio::test]
     async fn test_async_message_pool() {
         let TestMpool {
             mpool,
