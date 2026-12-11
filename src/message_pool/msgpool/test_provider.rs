@@ -37,6 +37,10 @@ pub struct TestApiInner {
     /// Maps ID addresses to their key (deterministic) addresses, simulating
     /// the state tree's address resolution.
     key_address_mapping: HashMap<Address, Address>,
+    /// The tipsets `state_after` executed, keyed by the state root it returned.
+    executed: HashMap<Cid, Tipset>,
+    /// Makes `state_after` fail, as when a tipset cannot be executed.
+    fail_execution: bool,
 }
 
 impl Default for TestApi {
@@ -92,12 +96,22 @@ impl TestApi {
     }
 
     /// Register an ID address -> key address mapping so that `resolve_to_key`
-    /// and `get_actor_after` behave as if the state tree contains this binding.
+    /// and `get_actor_at` behave as if the state tree contains this binding.
     pub fn set_key_address_mapping(&self, id_addr: &Address, key_addr: &Address) {
         self.inner
             .lock()
             .key_address_mapping
             .insert(*id_addr, *key_addr);
+    }
+
+    /// Makes every later `state_after` call fail.
+    pub fn fail_execution(&self) {
+        self.inner.lock().fail_execution = true;
+    }
+
+    /// Returns how many distinct tipsets `state_after` executed.
+    pub fn executed_tipsets(&self) -> usize {
+        self.inner.lock().executed.len()
     }
 }
 
@@ -145,15 +159,19 @@ impl Provider for TestApi {
         Ok(Cid::default())
     }
 
-    fn get_actor_after(&self, addr: &Address, ts: &Tipset) -> Result<ActorState, Error> {
+    /// Returns the configured actor; for a root returned by `state_after`, the sequence also counts
+    /// the sender's messages in that tipset.
+    fn get_actor_at(&self, addr: &Address, state_root: &Cid) -> Result<ActorState, Error> {
         let inner = self.inner.lock();
         let canonical = inner.resolve_addr(addr);
         let mut msgs: Vec<SignedMessage> = Vec::new();
-        for b in ts.block_headers() {
-            if let Some(ms) = inner.bmsgs.get(b.cid()) {
-                for m in ms {
-                    if inner.resolve_addr(&m.from()) == canonical {
-                        msgs.push(m.clone());
+        if let Some(ts) = inner.executed.get(state_root) {
+            for b in ts.block_headers() {
+                if let Some(ms) = inner.bmsgs.get(b.cid()) {
+                    for m in ms {
+                        if inner.resolve_addr(&m.from()) == canonical {
+                            msgs.push(m.clone());
+                        }
                     }
                 }
             }
@@ -186,6 +204,16 @@ impl Provider for TestApi {
         );
 
         Ok(actor)
+    }
+
+    async fn state_after(&self, ts: &Tipset) -> Result<Cid, Error> {
+        let mut inner = self.inner.lock();
+        if inner.fail_execution {
+            return Err(Error::Other("tipset execution failed".into()));
+        }
+        let state_root = ts.key().cid()?;
+        inner.executed.insert(state_root, ts.clone());
+        Ok(state_root)
     }
 
     fn messages_for_block(

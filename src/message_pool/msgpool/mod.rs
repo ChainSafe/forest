@@ -15,6 +15,7 @@ pub mod test_provider;
 pub(in crate::message_pool) mod utils;
 
 pub use events::{MpoolSubscriber, MpoolUpdate};
+pub use provider::MpoolProvider;
 
 pub(in crate::message_pool) use utils::recovered_bls_messages;
 
@@ -172,7 +173,7 @@ pub mod tests {
 
         let mut chains = Chains::new();
         create_message_chains(
-            |a| api.get_actor_after(a, &ts),
+            |a| api.get_actor_at(a, ts.parent_state()),
             &from,
             &HashMap::from_iter([(0, msg)]),
             &TokenAmount::zero(),
@@ -267,6 +268,69 @@ pub mod tests {
             .unwrap();
 
         assert_eq!(mpool.get_sequence(&sender).await.unwrap(), 2);
+    }
+
+    /// Republish reads senders from the state after the pool's tipset: that tipset holds the
+    /// sender's nonce-0 message, so the pending nonce-1 message is republished.
+    #[tokio::test]
+    async fn republish_reads_senders_from_the_state_after_the_pool_tipset() {
+        let TestMpool {
+            mpool,
+            mut wallet,
+            sender,
+            target,
+            network_rx: _network_rx,
+            ..
+        } = make_test_setup();
+        let head = mpool.api.next_block();
+        let included = create_smsg(&target, &sender, &mut wallet, 0, 1000000, 1);
+        mpool.api.set_block_messages(&head, vec![included]);
+        mpool
+            .apply_head_change(Vec::new(), vec![Tipset::from(head)])
+            .await
+            .unwrap();
+        let pending = create_smsg(&target, &sender, &mut wallet, 1, 1000000, 1);
+        mpool.push(pending.clone()).await.unwrap();
+
+        mpool.run_republish_cycle().await.unwrap();
+
+        assert!(
+            mpool.republish.was_republished(&pending.cid()),
+            "republish starts the sender at nonce 1, from the state after the pool's tipset"
+        );
+    }
+
+    /// Republish loads no state when no local sender has pending messages.
+    #[tokio::test]
+    async fn republish_without_local_messages_loads_no_state() {
+        let TestMpool { mpool, .. } = make_test_setup();
+
+        mpool.run_republish_cycle().await.unwrap();
+
+        assert_eq!(mpool.api.executed_tipsets(), 0);
+    }
+
+    /// When the state after the pool's tipset cannot be loaded, republish forgets the messages
+    /// of its last cycle.
+    #[tokio::test]
+    async fn republish_that_fails_forgets_its_last_cycle() {
+        let TestMpool {
+            mpool,
+            mut wallet,
+            sender,
+            target,
+            network_rx: _network_rx,
+            ..
+        } = make_test_setup();
+        let msg = create_smsg(&target, &sender, &mut wallet, 0, 1000000, 1);
+        mpool.push(msg.clone()).await.unwrap();
+        mpool.run_republish_cycle().await.unwrap();
+        assert!(mpool.republish.was_republished(&msg.cid()));
+
+        mpool.api.fail_execution();
+        mpool.run_republish_cycle().await.unwrap_err();
+
+        assert!(!mpool.republish.was_republished(&msg.cid()));
     }
 
     #[tokio::test]
@@ -610,7 +674,7 @@ pub mod tests {
 
         let a = mock_block(1, 1);
         let ts = Tipset::from(a);
-        let get_actor = |a: &Address| tma.get_actor_after(a, &ts);
+        let get_actor = |a: &Address| tma.get_actor_at(a, ts.parent_state());
         let chain_config = ChainConfig::default();
 
         // --- Test Chain Aggregations ---

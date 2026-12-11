@@ -9,7 +9,6 @@ pub mod main;
 
 use crate::beacon::gossipsub::DrandGossip;
 use crate::blocks::TipsetKey;
-use crate::chain::ChainStore;
 use crate::chain_sync::ChainFollower;
 use crate::chain_sync::network_context::SyncNetworkContext;
 use crate::cli_shared::snapshot;
@@ -26,7 +25,7 @@ use crate::daemon::{
 use crate::db::gc::SnapshotGarbageCollector;
 use crate::db::ttl::EthMappingCollector;
 use crate::libp2p::{Libp2pService, PeerManager};
-use crate::message_pool::{MessagePool, MpoolConfig, MpoolPushGuards};
+use crate::message_pool::{MessagePool, MpoolConfig, MpoolProvider, MpoolPushGuards};
 use crate::networks::{self, ChainConfig};
 use crate::prelude::*;
 use crate::rpc::RPCState;
@@ -334,9 +333,9 @@ fn create_mpool(
     services: &mut JoinSet<anyhow::Result<()>>,
     p2p_service: &Libp2pService,
     ctx: &AppContext,
-) -> anyhow::Result<MessagePool<ChainStore>> {
+) -> anyhow::Result<MessagePool<MpoolProvider>> {
     Ok(MessagePool::new(
-        ctx.state_manager.chain_store().shallow_clone(),
+        MpoolProvider::new(ctx.state_manager.shallow_clone()),
         p2p_service.network_sender(),
         MpoolConfig::load_config(ctx.db.writer().as_ref())?,
         ctx.state_manager.chain_config().clone(),
@@ -347,7 +346,7 @@ fn create_mpool(
 fn create_chain_follower(
     opts: &CliOpts,
     p2p_service: &Libp2pService,
-    mpool: MessagePool<ChainStore>,
+    mpool: MessagePool<MpoolProvider>,
     ctx: &AppContext,
 ) -> anyhow::Result<ChainFollower> {
     let network_send = p2p_service.network_sender();
@@ -568,7 +567,7 @@ fn maybe_start_gc_service(
 fn maybe_start_rpc_service(
     services: &mut JoinSet<anyhow::Result<()>>,
     config: &Config,
-    mpool: MessagePool<ChainStore>,
+    mpool: MessagePool<MpoolProvider>,
     chain_follower: &ChainFollower,
     start_time: Timestamp,
     shutdown: mpsc::Sender<()>,

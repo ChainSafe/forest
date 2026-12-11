@@ -289,13 +289,9 @@ where
     /// for inclusion from the pool, given the ticket quality of a miner.
     /// This method selects messages for including in a block.
     ///
-    /// `get_actor` must read a sender from the state after executing `ts`.
-    pub fn select_messages(
-        &self,
-        ts: &Tipset,
-        tq: f64,
-        get_actor: &dyn Fn(&Address) -> Result<ActorState, Error>,
-    ) -> Result<Vec<SignedMessage>, Error> {
+    /// Reads each sender's nonce and balance from the state after executing `ts`, executing `ts`
+    /// if that state is not stored. Selects nothing when the state cannot be loaded.
+    pub async fn select_messages(&self, ts: &Tipset, tq: f64) -> Result<Vec<SignedMessage>, Error> {
         // Constrain it to a valid probability
         let tq = if tq.is_finite() {
             tq.clamp(0.0, 1.0)
@@ -303,15 +299,35 @@ where
             0.0
         };
         let cur_ts = self.current_tipset();
+        let base_fee = self.api.chain_compute_base_fee(ts)?;
+
+        // Pending messages, re-based onto `ts` when it is not the pool's tipset.
+        let pending = self.get_pending_messages(&cur_ts, ts)?;
+        if pending.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let state_root = match self.api.state_after(ts).await {
+            Ok(state_root) => state_root,
+            Err(e) => {
+                warn!(
+                    "selecting no messages: failed to load the state after tipset {}: {e}",
+                    ts.key()
+                );
+                return Ok(Vec::new());
+            }
+        };
+        let get_actor = |addr: &Address| self.api.get_actor_at(addr, &state_root);
+
         // if the ticket quality is high enough that the first block has higher
         // probability than any other block, then we don't bother with optimal
         // selection because the first block will always have higher effective
         // performance. Otherwise we select message optimally based on effective
         // performance of chains.
         let mut msgs = if tq > 0.84 {
-            self.select_messages_greedy(&cur_ts, ts, get_actor)
+            self.select_messages_greedy(pending, base_fee, ts, &get_actor)
         } else {
-            self.select_messages_optimal(&cur_ts, ts, tq, get_actor)
+            self.select_messages_optimal(pending, base_fee, ts, tq, &get_actor)
         }?;
 
         if msgs.len() > MAX_BLOCK_MSGS {
@@ -327,20 +343,11 @@ where
 
     fn select_messages_greedy(
         &self,
-        cur_ts: &Tipset,
+        mut pending: Pending,
+        base_fee: TokenAmount,
         ts: &Tipset,
         get_actor: &dyn Fn(&Address) -> Result<ActorState, Error>,
     ) -> Result<SelectedMessages, Error> {
-        let base_fee = self.api.chain_compute_base_fee(ts)?;
-
-        // 0. Load messages from the target tipset; if it is the same as the current
-        // tipset in the message pool, then this returns the pending messages
-        let mut pending = self.get_pending_messages(cur_ts, ts)?;
-
-        if pending.is_empty() {
-            return Ok(SelectedMessages::default());
-        }
-
         // 0b. Select all priority messages that fit in the block
         let selected_msgs =
             self.select_priority_messages(&mut pending, &base_fee, ts, get_actor)?;
@@ -376,21 +383,12 @@ where
     #[allow(clippy::indexing_slicing)]
     fn select_messages_optimal(
         &self,
-        cur_ts: &Tipset,
+        mut pending: Pending,
+        base_fee: TokenAmount,
         target_tipset: &Tipset,
         ticket_quality: f64,
         get_actor: &dyn Fn(&Address) -> Result<ActorState, Error>,
     ) -> Result<SelectedMessages, Error> {
-        let base_fee = self.api.chain_compute_base_fee(target_tipset)?;
-
-        // 0. Load messages from the target tipset; if it is the same as the current
-        // tipset in    the mpool, then this is just the pending messages
-        let mut pending = self.get_pending_messages(cur_ts, target_tipset)?;
-
-        if pending.is_empty() {
-            return Ok(SelectedMessages::default());
-        }
-
         // 0b. Select all priority messages that fit in the block
         let mut selected_msgs =
             self.select_priority_messages(&mut pending, &base_fee, target_tipset, get_actor)?;
@@ -904,15 +902,6 @@ mod test_selection {
         ts
     }
 
-    /// Selects messages on `ts`, reading senders from the test provider's state after `ts`.
-    fn select(
-        mpool: &MessagePool<TestApi>,
-        ts: &Tipset,
-        tq: f64,
-    ) -> Result<Vec<SignedMessage>, Error> {
-        mpool.select_messages(ts, tq, &|a| mpool.api.get_actor_after(a, ts))
-    }
-
     #[tokio::test]
     async fn select_messages_tolerates_out_of_range_ticket_quality() {
         let mut joinset = JoinSet::new();
@@ -951,9 +940,51 @@ mod test_selection {
             f64::INFINITY,
             f64::NEG_INFINITY,
         ] {
-            select(&mpool, &ts, tq)
+            mpool
+                .select_messages(&ts, tq)
+                .await
                 .unwrap_or_else(|e| panic!("select_messages failed for tq={tq}: {e}"));
         }
+    }
+
+    /// An empty pool selects nothing without loading the state after the base tipset.
+    #[tokio::test]
+    async fn select_on_an_empty_pool_executes_nothing() {
+        let mut joinset = JoinSet::new();
+        let mpool = make_test_mpool(&mut joinset);
+        let ts = mock_tipset(&mpool).await;
+
+        assert!(mpool.select_messages(&ts, 1.0).await.unwrap().is_empty());
+        assert_eq!(mpool.api.executed_tipsets(), 0);
+    }
+
+    /// When the state after the base tipset cannot be loaded, selection returns no messages
+    /// instead of an error.
+    #[tokio::test]
+    async fn select_without_the_state_after_the_base_selects_nothing() {
+        let mut joinset = JoinSet::new();
+        let mpool = make_test_mpool(&mut joinset);
+        let mut wallet = Wallet::new(KeyStore::new(KeyStoreConfig::Memory).unwrap());
+        let sender = wallet.generate_addr(SignatureType::Secp256k1).unwrap();
+        let ts = mock_tipset(&mpool).await;
+        let msg = create_smsg(
+            &Address::new_id(100),
+            &sender,
+            &mut wallet,
+            0,
+            TEST_GAS_LIMIT,
+            1,
+        );
+        mpool.add(msg.clone()).await.unwrap();
+        assert_eq!(
+            mpool.select_messages(&ts, 1.0).await.unwrap(),
+            vec![msg],
+            "the message is selected while the state loads"
+        );
+
+        mpool.api.fail_execution();
+
+        assert!(mpool.select_messages(&ts, 1.0).await.unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -990,7 +1021,7 @@ mod test_selection {
             mpool.add(m).await.unwrap();
         }
 
-        let msgs = select(&mpool, &ts, 1.0).unwrap();
+        let msgs = mpool.select_messages(&ts, 1.0).await.unwrap();
 
         assert_eq!(msgs.len(), 20, "Expected 20 messages, got {}", msgs.len());
 
@@ -1069,7 +1100,7 @@ mod test_selection {
         // messages first first we need to update the nonce on the api
         mpool.api.set_state_sequence(&a1, 10);
         mpool.api.set_state_sequence(&a2, 10);
-        let msgs = select(&mpool, &ts3, 1.0).unwrap();
+        let msgs = mpool.select_messages(&ts3, 1.0).await.unwrap();
 
         assert_eq!(
             msgs.len(),
@@ -1164,7 +1195,7 @@ mod test_selection {
         let mut rx = mpool.pending.subscriber().subscribe();
 
         // Select against the non-current tipset.
-        let _ = select(&mpool, &ts2, 1.0).unwrap();
+        let _ = mpool.select_messages(&ts2, 1.0).await.unwrap();
 
         let after = mpool.pending.snapshot();
         assert!(
@@ -1233,7 +1264,7 @@ mod test_selection {
             mpool.add(m).await.unwrap();
         }
 
-        let msgs = select(&mpool, &ts, 1.0).unwrap();
+        let msgs = mpool.select_messages(&ts, 1.0).await.unwrap();
 
         let expected = crate::shim::econ::BLOCK_GAS_LIMIT as i64 / TEST_GAS_LIMIT;
         assert_eq!(msgs.len(), expected as usize);
@@ -1260,7 +1291,7 @@ mod test_selection {
             mpool.add(msg).await.unwrap();
         }
 
-        let msgs = select(&mpool, &ts, 1.0).unwrap();
+        let msgs = mpool.select_messages(&ts, 1.0).await.unwrap();
         assert_eq!(
             msgs.len(),
             CBOR_GEN_MAX_LENGTH,
@@ -1317,7 +1348,7 @@ mod test_selection {
             );
             mpool.add(msg).await.unwrap();
         }
-        let msgs = select(&mpool, &ts, 1.0).unwrap();
+        let msgs = mpool.select_messages(&ts, 1.0).await.unwrap();
         // check that the gas limit is not exceeded
         let m_gas_limit = msgs.iter().map(|m| m.gas_limit()).sum::<u64>();
         assert!(
@@ -1415,7 +1446,7 @@ mod test_selection {
         );
         mpool.add(msg).await.unwrap();
 
-        let msgs = select(&mpool, &ts, 1.0).unwrap();
+        let msgs = mpool.select_messages(&ts, 1.0).await.unwrap();
         // check that the gas limit is not exceeded
         let m_gas_limit = msgs.iter().map(|m| m.gas_limit()).sum::<u64>();
         assert!(
@@ -1488,7 +1519,7 @@ mod test_selection {
             mpool.add(m).await.unwrap();
         }
 
-        let msgs = select(&mpool, &ts, 1.0).unwrap();
+        let msgs = mpool.select_messages(&ts, 1.0).await.unwrap();
 
         assert_eq!(msgs.len(), 20);
 
@@ -1551,7 +1582,7 @@ mod test_selection {
             mpool.add(m).await.unwrap();
         }
 
-        let msgs = select(&mpool, &ts, 0.25).unwrap();
+        let msgs = mpool.select_messages(&ts, 0.25).await.unwrap();
 
         let expected_msgs = crate::shim::econ::BLOCK_GAS_LIMIT as i64 / TEST_GAS_LIMIT;
 
@@ -1612,7 +1643,7 @@ mod test_selection {
             mpool.add(m).await.unwrap();
         }
 
-        let msgs = select(&mpool, &ts, 0.1).unwrap();
+        let msgs = mpool.select_messages(&ts, 0.1).await.unwrap();
 
         let expected_msgs = crate::shim::econ::BLOCK_GAS_LIMIT as i64 / TEST_GAS_LIMIT;
         assert_eq!(
@@ -1703,7 +1734,7 @@ mod test_selection {
             }
         }
 
-        let msgs = select(&mpool, &ts, 0.1).unwrap();
+        let msgs = mpool.select_messages(&ts, 0.1).await.unwrap();
         let expected_msgs = crate::shim::econ::BLOCK_GAS_LIMIT as i64 / TEST_GAS_LIMIT;
 
         assert_eq!(

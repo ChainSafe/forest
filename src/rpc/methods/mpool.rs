@@ -173,11 +173,7 @@ impl RpcMethod<2> for MpoolSelect {
         let ts = ctx
             .chain_store()
             .load_required_tipset_or_heaviest(&tipset_key)?;
-        let state_root = ctx.state_manager.load_tipset_state(&ts).await?.state_root;
-        let state = ctx.state_manager.get_state_tree(&state_root)?;
-        Ok(ctx
-            .mpool
-            .select_messages(&ts, ticket_quality, &|a| Ok(state.get_required_actor(a)?))?)
+        Ok(ctx.mpool.select_messages(&ts, ticket_quality).await?)
     }
 }
 

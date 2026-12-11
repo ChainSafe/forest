@@ -15,7 +15,7 @@ use crate::{
     genesis::read_genesis_header,
     libp2p::{NetworkMessage, PeerManager},
     lotus_json::HasLotusJson,
-    message_pool::{MessagePool, MpoolPushGuards},
+    message_pool::{MessagePool, MpoolProvider, MpoolPushGuards},
     networks::{ChainConfig, NetworkChain},
     prelude::*,
     rpc::{
@@ -229,13 +229,13 @@ async fn ctx(
     let genesis_header =
         read_genesis_header(None, chain_config.genesis_bytes(&db).await?.as_deref(), &db).await?;
     let chain_store = ChainStore::new(db, chain_config, genesis_header)?;
-    let state_manager = StateManager::new(chain_store.shallow_clone())
+    let state_manager = StateManager::new(chain_store)
         .unwrap()
         // cache must be disabled to avoid flakiness in RPC regression tests
         .with_id_address_cache_disabled();
     let mut services: JoinSet<anyhow::Result<()>> = JoinSet::new();
     let message_pool = MessagePool::new(
-        chain_store,
+        MpoolProvider::new(state_manager.shallow_clone()),
         network_send.clone(),
         Default::default(),
         state_manager.chain_config().clone(),
