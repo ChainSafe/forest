@@ -110,7 +110,7 @@ impl From<anyhow::Error> for ServerError {
             return Self::new(
                 implementation_defined_errors::EXPENSIVE_FORK_CODE,
                 sm_error.to_string(),
-                Some(serde_json::Value::from(*epoch)),
+                Some(serde_json::json!({"reason": "expensive-fork", "epoch": epoch })),
             );
         }
 
@@ -208,5 +208,28 @@ impl<T> From<flume::SendError<T>> for ServerError {
 impl<T> From<tokio::sync::mpsc::error::SendError<T>> for ServerError {
     fn from(e: tokio::sync::mpsc::error::SendError<T>) -> Self {
         Self::internal_error(e, None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ServerError;
+    use crate::state_manager::Error as SmError;
+    use anyhow::Context as _;
+
+    #[test]
+    fn expensive_fork_error() {
+        let epoch: i64 = 1234567890;
+        let error: Result<(), anyhow::Error> = Err::<(), _>(SmError::ExpensiveFork { epoch })
+            .context("This is a golden fork, so it's really expensive");
+        let converted = ServerError::from(error.unwrap_err());
+        assert_eq!(
+            r#"JSON-RPC error:
+	code: -32002
+	message: required historical state unavailable: refusing explicit call due to state fork at epoch 1234567890
+	data: {"epoch":1234567890,"reason":"expensive-fork"}
+"#,
+            converted.to_string()
+        );
     }
 }
