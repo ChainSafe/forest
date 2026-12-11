@@ -387,7 +387,7 @@ impl std::default::Default for MsgChainNode {
 }
 
 pub(in crate::message_pool) fn create_message_chains(
-    get_actor: &dyn Fn(&Address) -> Result<ActorState, Error>,
+    get_actor: impl FnOnce(&Address) -> Result<ActorState, Error>,
     actor: &Address,
     mset: &HashMap<u64, SignedMessage>,
     base_fee: &TokenAmount,

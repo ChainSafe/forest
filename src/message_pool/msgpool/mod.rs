@@ -172,7 +172,7 @@ pub mod tests {
 
         let mut chains = Chains::new();
         create_message_chains(
-            &|a| api.get_actor_after(a, &ts),
+            |a| api.get_actor_after(a, &ts),
             &from,
             &HashMap::from_iter([(0, msg)]),
             &TokenAmount::zero(),
@@ -560,7 +560,7 @@ pub mod tests {
 
         let mut chains = Chains::new();
         create_message_chains(
-            &get_actor,
+            get_actor,
             &a1,
             &mset,
             &TokenAmount::zero(),
@@ -597,7 +597,7 @@ pub mod tests {
         }
         let mut chains = Chains::new();
         create_message_chains(
-            &get_actor,
+            get_actor,
             &a1,
             &mset,
             &TokenAmount::zero(),
@@ -641,7 +641,7 @@ pub mod tests {
         }
         let mut chains = Chains::new();
         create_message_chains(
-            &get_actor,
+            get_actor,
             &a1,
             &mset,
             &TokenAmount::zero(),
@@ -689,7 +689,7 @@ pub mod tests {
 
         let mut chains = Chains::new();
         create_message_chains(
-            &get_actor,
+            get_actor,
             &a1,
             &mset,
             &TokenAmount::zero(),
@@ -738,7 +738,7 @@ pub mod tests {
 
         let mut chains = Chains::new();
         create_message_chains(
-            &get_actor,
+            get_actor,
             &a1,
             &mset,
             &TokenAmount::zero(),
@@ -775,7 +775,7 @@ pub mod tests {
         }
         let mut chains = Chains::new();
         create_message_chains(
-            &get_actor,
+            get_actor,
             &a1,
             &mset,
             &TokenAmount::zero(),
@@ -817,7 +817,7 @@ pub mod tests {
         }
         let mut chains = Chains::new();
         create_message_chains(
-            &get_actor,
+            get_actor,
             &a1,
             &mset,
             &TokenAmount::zero(),
@@ -849,7 +849,7 @@ pub mod tests {
         }
         let mut chains = Chains::new();
         create_message_chains(
-            &get_actor,
+            get_actor,
             &a1,
             &mset,
             &TokenAmount::zero(),
