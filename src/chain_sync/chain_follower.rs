@@ -46,10 +46,7 @@ use std::{
     sync::LazyLock,
     time::{Duration, Instant},
 };
-use tokio::{
-    sync::{Notify, OwnedSemaphorePermit, Semaphore},
-    task::JoinSet,
-};
+use tokio::{sync::Notify, task::JoinSet};
 use tokio_util::sync::CancellationToken;
 
 pub struct ChainFollower {
@@ -226,7 +223,9 @@ async fn chain_follower(
 
     let seen_block_cache = SeenBlockCache::default();
 
-    let hello_fetch_limiter = Arc::new(Semaphore::new(*MAX_CONCURRENT_HELLO_TRIGGERED_FETCHES));
+    let hello_fetch_limiter = Arc::new(HelloFetchLimiter::new(
+        *MAX_CONCURRENT_HELLO_TRIGGERED_FETCHES,
+    ));
 
     let mut set = JoinSet::new();
     let cancellation_token = CancellationToken::new();
@@ -259,8 +258,8 @@ async fn chain_follower(
                 // would otherwise stall the loop and back up the unbounded event queue.
                 match event {
                     NetworkEvent::HelloResponseOutbound { request, source } => {
-                        let Ok(permit) = hello_fetch_limiter.shallow_clone().try_acquire_owned() else {
-                            debug!(%source, "dropping hello-triggered tipset fetch: too many in flight");
+                        let Some(permit) = hello_fetch_limiter.try_acquire(source) else {
+                            debug!(%source, "dropping hello-triggered tipset fetch: one already in flight for this peer or too many in total");
                             continue;
                         };
                         spawn_tipset_fetch(
@@ -585,14 +584,49 @@ fn handle_peer_disconnected_event(network: &SyncNetworkContext, peer_id: PeerId)
 /// Uncapped, a flood spawns fetches without bound, each pinning a blocking-pool
 /// thread for the chain-exchange timeout (up to 60 seconds). Excess is dropped, not queued.
 static MAX_CONCURRENT_HELLO_TRIGGERED_FETCHES: LazyLock<usize> = LazyLock::new(|| {
-    // `.min` keeps an oversized override from panicking `Semaphore::new`.
     env_or_default_logged(
         "FOREST_MAX_CONCURRENT_HELLO_TRIGGERED_FETCHES",
         nonzero!(16_usize),
     )
     .get()
-    .min(Semaphore::MAX_PERMITS)
 });
+
+/// Admits a hello-triggered fetch only while fewer than `max` are in flight and none is in
+/// flight for the same peer ID. Peer IDs are free to mint, so this stops a single identity
+/// from holding every slot, not a host running many.
+struct HelloFetchLimiter {
+    max: usize,
+    in_flight: Mutex<HashSet<PeerId>>,
+}
+
+impl HelloFetchLimiter {
+    fn new(max: usize) -> Self {
+        Self {
+            max,
+            in_flight: Default::default(),
+        }
+    }
+
+    fn try_acquire(self: &Arc<Self>, peer: PeerId) -> Option<HelloFetchPermit> {
+        let mut in_flight = self.in_flight.lock();
+        (in_flight.len() < self.max && in_flight.insert(peer)).then(|| HelloFetchPermit {
+            peer,
+            limiter: self.shallow_clone(),
+        })
+    }
+}
+
+/// Holds a [`HelloFetchLimiter`] slot until dropped.
+struct HelloFetchPermit {
+    peer: PeerId,
+    limiter: Arc<HelloFetchLimiter>,
+}
+
+impl Drop for HelloFetchPermit {
+    fn drop(&mut self) {
+        self.limiter.in_flight.lock().remove(&self.peer);
+    }
+}
 
 /// Fetches a tipset off the event loop, forwarding a success into `tipset_sender`
 /// (the same channel miner tipsets use). Any `permit` is held for the fetch.
@@ -603,7 +637,7 @@ fn spawn_tipset_fetch(
     tipset_keys: TipsetKey,
     tipset_sender: flume::Sender<FullTipset>,
     cancellation_token: CancellationToken,
-    permit: Option<OwnedSemaphorePermit>,
+    permit: Option<HelloFetchPermit>,
 ) {
     tokio::spawn(async move {
         let _permit = permit;
@@ -1335,6 +1369,37 @@ mod tests {
     use std::sync::Arc;
     use tracing::level_filters::LevelFilter;
     use tracing_subscriber::EnvFilter;
+
+    #[test]
+    fn hello_fetch_limiter_admits_one_fetch_per_peer() {
+        let limiter = Arc::new(HelloFetchLimiter::new(16));
+        let peer = PeerId::random();
+
+        let _held = limiter.try_acquire(peer).unwrap();
+        assert!(limiter.try_acquire(peer).is_none());
+        assert!(limiter.try_acquire(PeerId::random()).is_some());
+    }
+
+    #[test]
+    fn hello_fetch_limiter_frees_peer_when_permit_dropped() {
+        let limiter = Arc::new(HelloFetchLimiter::new(1));
+        let peer = PeerId::random();
+
+        drop(limiter.try_acquire(peer).unwrap());
+        assert!(limiter.try_acquire(peer).is_some());
+    }
+
+    #[test]
+    fn hello_fetch_limiter_rejects_new_peer_at_capacity() {
+        let limiter = Arc::new(HelloFetchLimiter::new(1));
+
+        let held = limiter.try_acquire(PeerId::random()).unwrap();
+        let rejected = PeerId::random();
+        assert!(limiter.try_acquire(rejected).is_none());
+
+        drop(held);
+        assert!(limiter.try_acquire(rejected).is_some());
+    }
 
     fn setup() -> (ChainStore, Chain4U<Arc<MemoryDB>>) {
         // Initialize test logger
