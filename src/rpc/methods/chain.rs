@@ -1628,18 +1628,10 @@ impl RpcMethod<1> for ChainSetHead {
         (tsk,): Self::Params,
         _: &http::Extensions,
     ) -> Result<Self::Ok, ServerError> {
-        // This is basically a port of the reference implementation at
-        // https://github.com/filecoin-project/lotus/blob/v1.23.0/node/impl/full/chain.go#L321
-
+        // Lotus unmarks only the old canonical chain (https://github.com/filecoin-project/lotus/blob/v1.39.1/node/impl/full/chain.go#L404-L430),
+        // but the chain follower trusts any validated parent, so side forks must be forgotten too.
         let new_head = ctx.chain_index().load_required_tipset(&tsk)?;
-        let mut current = ctx.chain_store().heaviest_tipset();
-        while current.epoch() >= new_head.epoch() {
-            for cid in current.key().to_cids() {
-                ctx.chain_store().unmark_block_as_validated(&cid);
-            }
-            let parents = &current.block_headers().first().parents;
-            current = ctx.chain_index().load_required_tipset(parents)?;
-        }
+        ctx.chain_store().unmark_all_blocks_as_validated();
         ctx.chain_store()
             .set_heaviest_tipset(new_head)
             .map_err(Into::into)
@@ -2104,6 +2096,19 @@ mod tests {
     use rstest::rstest;
     use std::sync::Arc;
     use std::time::Duration;
+
+    #[tokio::test]
+    async fn chain_set_head_forgets_validated_side_forks() {
+        let (ctx, _) =
+            crate::rpc::RPCState::for_tests(crate::rpc::test_utils::chain_store()).unwrap();
+        let side_fork_block = Cid::default();
+        ctx.chain_store().mark_block_as_validated(&side_fork_block);
+        let genesis = ctx.chain_store().genesis_tipset().key().clone();
+        ChainSetHead::handle(ctx.clone(), (genesis,), &Default::default())
+            .await
+            .unwrap();
+        assert!(!ctx.chain_store().is_block_validated(&side_fork_block));
+    }
 
     #[rstest]
     #[case(Some(0), None, Some(RangeSpec::To(0)))]
