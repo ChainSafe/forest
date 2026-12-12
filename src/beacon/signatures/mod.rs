@@ -28,7 +28,6 @@ pub struct PublicKeyOnG2(pub(crate) G2Projective);
 #[derive(Debug, Clone, Eq, PartialEq, derive_more::Deref)]
 pub struct SignatureOnG1(pub(crate) G1Affine);
 
-/// Ported from <https://docs.rs/bls-signatures/0.15.0/src/bls_signatures/signature.rs.html#214>
 pub fn verify_messages_unchained(
     public_key: &PublicKeyOnG2,
     messages: &[&[u8]],
@@ -43,8 +42,7 @@ pub fn verify_messages_unchained(
     }
 
     let public_key: G2Affine = public_key.to_affine();
-    // zero key & single message should fail
-    if n_messages == 1 && public_key.is_identity().into() {
+    if public_key.is_identity().into() {
         return false;
     }
 
@@ -55,30 +53,13 @@ pub fn verify_messages_unchained(
         return false;
     }
 
-    let n_workers = std::cmp::min(rayon::current_num_threads(), n_messages);
-    let Some(Ok(acc)) = messages
-        .par_iter()
+    messages
         .zip(signatures.par_iter())
-        .chunks(n_messages / n_workers)
-        .map(|chunk| {
-            let mut pairing = blstrs::PairingG2G1::new(true, CSUITE_G1);
-            for (message, signature) in chunk {
-                pairing
-                    .aggregate(&public_key, Some(&signature.0), message, &[])
-                    .map_err(map_blst_error)?;
-            }
-            pairing.commit();
-            anyhow::Ok(pairing)
+        .all(|(message, signature)| {
+            let hash = G1Projective::hash_to_curve(message, CSUITE_G1, &[]).to_affine();
+            blstrs::pairing(signature, &G2Affine::generator())
+                == blstrs::pairing(&hash, &public_key)
         })
-        .try_reduce_with(|mut acc, pairing| {
-            acc.merge(&pairing).map_err(map_blst_error)?;
-            anyhow::Ok(acc)
-        })
-    else {
-        return false;
-    };
-
-    acc.finalverify(None)
 }
 
 /// Ported from <https://docs.rs/bls-signatures/0.15.0/src/bls_signatures/signature.rs.html#214>
