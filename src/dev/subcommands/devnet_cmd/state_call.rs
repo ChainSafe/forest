@@ -4,19 +4,23 @@
 //! `Filecoin.StateCall` gas limit parity tests against the Lotus node on the docker devnet. Every
 //! call runs on both nodes, which must agree.
 
+use crate::blocks::RawBlockHeader;
 use crate::dev::subcommands::tests_cmd::helpers::*;
 use crate::rpc::eth::types::{EthAddress, EthBytes, EthCallMessage};
 use crate::rpc::prelude::*;
 use crate::rpc::state::ApiInvocResult;
 use crate::rpc::types::ApiTipsetKey;
 use crate::rpc::{Client, Request};
+use crate::shim::address::Address;
 use crate::shim::econ::{BLOCK_GAS_LIMIT, TokenAmount};
 use crate::shim::executor::Receipt;
 use crate::shim::fvm_shared_latest::error::ExitCode;
 use crate::shim::message::Message;
 use anyhow::{Context as _, bail, ensure};
+use fvm_ipld_encoding::RawBytes;
 use jsonrpsee::types::ErrorObjectOwned;
 use libtest_mimic::{Arguments, Trial};
+use std::str::FromStr as _;
 use tokio::sync::OnceCell;
 
 /// `SimpleCoin`, whose `getBalance(address)` reads one storage slot.
@@ -44,6 +48,9 @@ fn tests() -> Vec<Trial> {
         }),
         trial("state_call_charges_no_fees", || {
             block_on(state_call_charges_no_fees())
+        }),
+        trial("ignore_trailing_header_bytes", || {
+            block_on(ignore_trailing_header_bytes())
         }),
     ]
 }
@@ -267,5 +274,88 @@ async fn state_call_charges_no_fees() -> anyhow::Result<()> {
         "expected the fees echoed as given, got {:?}",
         result.msg
     );
+    Ok(())
+}
+
+async fn ignore_trailing_header_bytes() -> anyhow::Result<()> {
+    let (forest, lotus) = (forest_client()?, lotus_client()?);
+    let tsk = common_tipset(&forest, &lotus).await?;
+    let devnet = Devnet {
+        forest,
+        lotus,
+        tipset: tsk,
+    };
+
+    let tipset = devnet
+        .forest
+        .call(ChainGetTipSet::request((devnet.tipset.clone(),))?)
+        .await?;
+    let tipset = devnet
+        .forest
+        .call(ChainGetTipSetByHeight::request((
+            tipset.epoch() - 5,
+            devnet.tipset.clone(),
+        ))?)
+        .await?;
+
+    let miner = Address::new_id(1000);
+    let miner_info = devnet
+        .forest
+        .call(StateMinerInfo::request((
+            miner,
+            ApiTipsetKey(Some(tipset.key().clone())),
+        ))?)
+        .await?;
+
+    let header = tipset
+        .block_headers()
+        .iter()
+        .find(|h| h.miner_address == miner)
+        .context("no block by t01000 in the choosen tipset")?;
+
+    // getting the exact onchain bytes for header1
+    let header1_raw: Vec<u8> = devnet
+        .forest
+        .call(ChainReadObj::request((*header.cid(),))?)
+        .await?;
+
+    let mut header2: RawBlockHeader = header.clone().into_raw();
+    header2.fork_signal += 1;
+
+    let sig = devnet
+        .forest
+        .call(WalletSign::request((
+            miner_info.worker,
+            header2.signing_bytes()?,
+        ))?)
+        .await?;
+    header2.signature = Some(sig);
+    let h2 = fvm_ipld_encoding::to_vec(&header2)?;
+
+    let reporter = Address::from_str(&FOREST_TEST_PRELOADED_ADDRESS)
+        .context("parsing FOREST_TEST_PRELOADED_ADDRESS")?;
+
+    // building the messages
+    let build_message = |raw: Vec<u8>| -> anyhow::Result<Message> {
+        let params = fil_actor_miner_state::v19::ReportConsensusFaultParams {
+            header1: raw,
+            header2: h2.clone(),
+            header_extra: vec![],
+        };
+
+        Ok(Message::builder()
+            .from(reporter)
+            .to(miner)
+            .method_num(fil_actor_miner_state::v19::Method::ReportConsensusFault as u64)
+            .params(RawBytes::serialize(&params)?)
+            .build())
+    };
+
+    let baseline = build_message(header1_raw.clone())?;
+    let trailing = build_message([header1_raw.as_slice(), &[0x00]].concat())?;
+
+    devnet.expect(baseline, ExitCode::OK).await?;
+    devnet.expect(trailing, ExitCode::OK).await?;
+
     Ok(())
 }
