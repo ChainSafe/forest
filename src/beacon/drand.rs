@@ -336,21 +336,29 @@ impl DrandBeacon {
         &self.relays
     }
 
-    /// Verify-and-cache a freshly fetched entry: `verify_entries` inserts verified rounds
-    /// into `verified_beacons`. Only unchained rounds verify standalone, so chained ones are skipped.
-    fn cache_fetched_entry(&self, entry: &BeaconEntry) {
-        if !self.network.is_unchained() {
-            return;
+    /// Returns a freshly fetched entry if it is for `round` and, on an unchained network, its
+    /// signature verifies; `verify_entries` then caches it in `verified_beacons`. A chained
+    /// entry cannot be verified on its own, so it is returned unverified.
+    ///
+    /// Round 0 is exempt from the round check, since `drand` serves it as "latest".
+    fn check_and_cache_fetched_entry(
+        &self,
+        round: u64,
+        entry: BeaconEntry,
+    ) -> anyhow::Result<BeaconEntry> {
+        anyhow::ensure!(
+            round == 0 || entry.round() == round,
+            "drand returned round {} for round {round}",
+            entry.round()
+        );
+        if self.network.is_unchained() {
+            match self.verify_entries(std::slice::from_ref(&entry), &entry) {
+                Ok(true) => {}
+                Ok(false) => anyhow::bail!("drand round {} failed verification", entry.round()),
+                Err(e) => anyhow::bail!("drand round {} failed verification: {e:#}", entry.round()),
+            }
         }
-        if !matches!(
-            self.verify_entries(std::slice::from_ref(entry), entry),
-            Ok(true)
-        ) {
-            debug!(
-                round = entry.round(),
-                "fetched drand entry failed verification"
-            );
-        }
+        Ok(entry)
     }
 }
 
@@ -448,11 +456,14 @@ impl Beacon for DrandBeacon {
         }
 
         async fn fetch_entry(
+            beacon: &DrandBeacon,
+            round: u64,
             urls: impl Iterator<Item = impl reqwest::IntoUrl>,
         ) -> anyhow::Result<BeaconEntry> {
             let mut errors = vec![];
             for url in urls {
-                match fetch_entry_from_url(url).await {
+                let fetched = fetch_entry_from_url(url).await;
+                match fetched.and_then(|entry| beacon.check_and_cache_fetched_entry(round, entry)) {
                     Ok(e) => return Ok(e),
                     Err(e) => errors.push(e),
                 }
@@ -468,7 +479,7 @@ impl Beacon for DrandBeacon {
             .iter()
             .map(|server| anyhow::Ok(server.join(&format!("{}/public/{round}", self.hash))?))
             .try_collect()?;
-        let entry = (|| fetch_entry(urls.iter().cloned()))
+        (|| fetch_entry(self, round, urls.iter().cloned()))
             .retry(ExponentialBuilder::default())
             .notify(|err, dur| {
                 debug!(
@@ -476,17 +487,7 @@ impl Beacon for DrandBeacon {
                     utils::format_duration(dur)
                 );
             })
-            .await?;
-        // Callers assume the entry is for the round they asked for. Round 0 is served
-        // as "latest", so it answers with a different round by design:
-        // <https://github.com/drand/drand/blob/v2.1.6/handler/http/server.go#L367>
-        anyhow::ensure!(
-            round == 0 || entry.round() == round,
-            "drand returned round {} for round {round}",
-            entry.round()
-        );
-        self.cache_fetched_entry(&entry);
-        Ok(entry)
+            .await
     }
 
     fn max_beacon_round_for_epoch(
