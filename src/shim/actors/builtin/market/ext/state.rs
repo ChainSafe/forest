@@ -133,7 +133,7 @@ impl MarketStateExt for market::State {
                     Ok(())
                 })?;
             }
-            Self::V19(_) => {
+            Self::V19(_) | Self::V20(_) => {
                 anyhow::bail!("unsupported from actors v19");
             }
         }

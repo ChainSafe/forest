@@ -15,6 +15,7 @@ use fil_actor_market_state::v16::policy::deal_provider_collateral_bounds as deal
 use fil_actor_market_state::v17::policy::deal_provider_collateral_bounds as deal_provider_collateral_bounds_v17;
 use fil_actor_market_state::v18::policy::deal_provider_collateral_bounds as deal_provider_collateral_bounds_v18;
 use fil_actor_market_state::v19::policy::deal_provider_collateral_bounds as deal_provider_collateral_bounds_v19;
+use fil_actor_market_state::v20::policy::deal_provider_collateral_bounds as deal_provider_collateral_bounds_v20;
 use fil_actor_miner_state::v11::initial_pledge_for_power as initial_pledge_for_power_v11;
 use fil_actor_miner_state::v12::initial_pledge_for_power as initial_pledge_for_power_v12;
 use fil_actor_miner_state::v13::initial_pledge_for_power as initial_pledge_for_power_v13;
@@ -24,6 +25,7 @@ use fil_actor_miner_state::v16::initial_pledge_for_power as initial_pledge_for_p
 use fil_actor_miner_state::v17::initial_pledge_for_power as initial_pledge_for_power_v17;
 use fil_actor_miner_state::v18::initial_pledge_for_power as initial_pledge_for_power_v18;
 use fil_actor_miner_state::v19::initial_pledge_for_power as initial_pledge_for_power_v19;
+use fil_actor_miner_state::v20::initial_pledge_for_power as initial_pledge_for_power_v20;
 
 mod award_distribution;
 pub use award_distribution::{RewardDistributionError, award_distribution};
@@ -70,7 +72,10 @@ macro_rules! from_stream_accrual {
         }
     )+ };
 }
-from_stream_accrual!(fil_actor_reward_state::v19::StreamAccrual);
+from_stream_accrual!(
+    fil_actor_reward_state::v19::StreamAccrual,
+    fil_actor_reward_state::v20::StreamAccrual,
+);
 
 /// Reward actor state.
 #[delegated_enum(impl_conversions)]
@@ -89,6 +94,7 @@ pub enum State {
     V17(fil_actor_reward_state::v17::State),
     V18(fil_actor_reward_state::v18::State),
     V19(fil_actor_reward_state::v19::State),
+    V20(fil_actor_reward_state::v20::State),
 }
 
 impl State {
@@ -99,18 +105,18 @@ impl State {
         effective_network_time: i64,
         effective_baseline_power: StoragePower,
         this_epoch_reward: fvm_shared4::econ::TokenAmount,
-        this_epoch_reward_smoothed: fil_actors_shared::v19::builtin::reward::smooth::FilterEstimate,
+        this_epoch_reward_smoothed: fil_actors_shared::v20::builtin::reward::smooth::FilterEstimate,
         this_epoch_baseline_power: StoragePower,
         epoch: ChainEpoch,
         total_minted_reward: fvm_shared4::econ::TokenAmount,
         total_burn_minted: fvm_shared4::econ::TokenAmount,
         total_explicit_minted: fvm_shared4::econ::TokenAmount,
-        accrued: Vec<fil_actor_reward_state::v19::StreamAccrual>,
+        accrued: Vec<fil_actor_reward_state::v20::StreamAccrual>,
         swa_timelock_epochs: ChainEpoch,
         swa_actor: fvm_shared4::address::Address,
         streams_root: Cid,
     ) -> Self {
-        State::V19(fil_actor_reward_state::v19::State {
+        State::V20(fil_actor_reward_state::v20::State {
             cumsum_baseline,
             cumsum_realized,
             effective_network_time,
@@ -145,6 +151,7 @@ impl State {
             State::V17(st) => st.into_total_storage_power_reward().into(),
             State::V18(st) => st.into_total_storage_power_reward().into(),
             State::V19(st) => st.total_minted_reward.into(),
+            State::V20(st) => st.total_minted_reward.into(),
         }
     }
 
@@ -237,6 +244,15 @@ impl State {
             State::V19(st) => Ok(fil_actor_miner_state::v19::pre_commit_deposit_for_power(
                 &st.this_epoch_reward_smoothed,
                 &fil_actors_shared::v19::reward::FilterEstimate {
+                    position: network_qa_power.position,
+                    velocity: network_qa_power.velocity,
+                },
+                &sector_weight,
+            )
+            .into()),
+            State::V20(st) => Ok(fil_actor_miner_state::v20::pre_commit_deposit_for_power(
+                &st.this_epoch_reward_smoothed,
+                &fil_actors_shared::v20::reward::FilterEstimate {
                     position: network_qa_power.position,
                     velocity: network_qa_power.velocity,
                 },
@@ -387,6 +403,16 @@ impl State {
             }
             State::V19(_) => {
                 let (min, max) = deal_provider_collateral_bounds_v19(
+                    &policy.into(),
+                    size.into(),
+                    raw_byte_power,
+                    baseline_power,
+                    &network_circulating_supply.into(),
+                );
+                (min.into(), max.into())
+            }
+            State::V20(_) => {
+                let (min, max) = deal_provider_collateral_bounds_v20(
                     &policy.into(),
                     size.into(),
                     raw_byte_power,
@@ -553,6 +579,22 @@ impl State {
                     &circ_supply.into(),
                     epochs_since_ramp_start,
                     ramp_duration_epochs,
+                );
+                Ok(pledge.into())
+            }
+            State::V20(st) => {
+                let pledge = initial_pledge_for_power_v20(
+                    qa_power,
+                    &st.this_epoch_baseline_power,
+                    &fil_actors_shared::v20::reward::FilterEstimate {
+                        position: st.this_epoch_reward_smoothed.position.clone(),
+                        velocity: st.this_epoch_reward_smoothed.velocity.clone(),
+                    },
+                    &fil_actors_shared::v20::reward::FilterEstimate {
+                        position: network_qa_power.position,
+                        velocity: network_qa_power.velocity,
+                    },
+                    &circ_supply.into(),
                 );
                 Ok(pledge.into())
             }

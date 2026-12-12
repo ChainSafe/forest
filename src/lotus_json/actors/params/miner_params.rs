@@ -515,6 +515,9 @@ pub struct DeferredCronEventParamsLotusJson {
     #[schemars(with = "LotusJson<FilterEstimate>")]
     #[serde(with = "crate::lotus_json")]
     pub quality_adj_power_smoothed: FilterEstimate,
+
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub implicit_stream_weight: Option<u64>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
@@ -3698,6 +3701,7 @@ macro_rules! impl_miner_deferred_cron_event_params_v14_onwards {
                                     position: self.quality_adj_power_smoothed.position,
                                     velocity: self.quality_adj_power_smoothed.velocity,
                                 },
+                                implicit_stream_weight: None,
                             }
                         }
 
@@ -3712,6 +3716,86 @@ macro_rules! impl_miner_deferred_cron_event_params_v14_onwards {
                                     position: lotus_json.quality_adj_power_smoothed.position,
                                     velocity: lotus_json.quality_adj_power_smoothed.velocity,
                                 },
+                            }
+                        }
+                    }
+                }
+            }
+        )+
+    };
+}
+
+macro_rules! impl_miner_deferred_cron_event_params_v20_onwards {
+    ($($version:literal), +) => {
+        $(
+            paste! {
+                mod [<impl_miner_deferred_cron_event_params_v20_onwards_ $version>] {
+                    use super::*;
+                    type T = fil_actor_miner_state::[<v $version>]::DeferredCronEventParams;
+                    #[test]
+                    fn snapshots() {
+                        crate::lotus_json::assert_all_snapshots::<T>();
+                    }
+                    impl HasLotusJson for T {
+                        type LotusJson = DeferredCronEventParamsLotusJson;
+
+                        #[cfg(test)]
+                        fn snapshots() -> Vec<(serde_json::Value, Self)> {
+                            vec![(
+                                json!({
+                                    "EventPayload": "AQID",
+                                    "RewardSmoothed": {
+                                        "PositionEstimate": "1000000000000000000",
+                                        "VelocityEstimate": "500000000000000000"
+                                    },
+                                    "QualityAdjPowerSmoothed": {
+                                        "PositionEstimate": "2000000000000000000",
+                                        "VelocityEstimate": "1000000000000000000"
+                                    },
+                                    "ImplicitStreamWeight": 7
+                                }),
+                                Self {
+                                    event_payload: vec![1, 2, 3],
+                                    reward_smoothed: fil_actors_shared::[<v $version>]::builtin::reward::smooth::FilterEstimate {
+                                        position: BigInt::from(1000000000000000000u64),
+                                        velocity: BigInt::from(500000000000000000u64),
+                                    },
+                                    quality_adj_power_smoothed: fil_actors_shared::[<v $version>]::builtin::reward::smooth::FilterEstimate {
+                                        position: BigInt::from(2000000000000000000u64),
+                                        velocity: BigInt::from(1000000000000000000u64),
+                                    },
+                                    implicit_stream_weight: 7,
+                                },
+                            )]
+                        }
+
+                        fn into_lotus_json(self) -> Self::LotusJson {
+                            DeferredCronEventParamsLotusJson{
+                                event_payload: self.event_payload,
+                                reward_smoothed: FilterEstimate{
+                                    position: self.reward_smoothed.position,
+                                    velocity: self.reward_smoothed.velocity,
+                                },
+                                quality_adj_power_smoothed: FilterEstimate{
+                                    position: self.quality_adj_power_smoothed.position,
+                                    velocity: self.quality_adj_power_smoothed.velocity,
+                                },
+                                implicit_stream_weight: Some(self.implicit_stream_weight),
+                            }
+                        }
+
+                        fn from_lotus_json(lotus_json: Self::LotusJson) -> Self {
+                            Self{
+                                event_payload: lotus_json.event_payload,
+                                reward_smoothed: fil_actors_shared::[<v $version>]::builtin::reward::smooth::FilterEstimate{
+                                    position: lotus_json.reward_smoothed.position,
+                                    velocity: lotus_json.reward_smoothed.velocity,
+                                },
+                                quality_adj_power_smoothed: fil_actors_shared::[<v $version>]::builtin::reward::smooth::FilterEstimate{
+                                    position: lotus_json.quality_adj_power_smoothed.position,
+                                    velocity: lotus_json.quality_adj_power_smoothed.velocity,
+                                },
+                                implicit_stream_weight: lotus_json.implicit_stream_weight.unwrap_or_default(),
                             }
                         }
                     }
@@ -3774,6 +3858,7 @@ macro_rules! impl_miner_deferred_cron_event_params_v8_to_v13 {
                                     position: self.quality_adj_power_smoothed.position,
                                     velocity: self.quality_adj_power_smoothed.velocity,
                                 },
+                                implicit_stream_weight: None,
                             }
                         }
 
@@ -4305,76 +4390,89 @@ macro_rules! impl_lotus_json_for_miner_upgrade_sector_quality_params {
     };
 }
 
-impl_lotus_json_for_miner_constructor_params!(8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19);
-impl_lotus_json_for_miner_change_worker_param!(8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19);
-impl_lotus_json_for_miner_change_owner_address_params!(11, 12, 13, 14, 15, 16, 17, 18, 19);
+impl_lotus_json_for_miner_constructor_params!(8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20);
+impl_lotus_json_for_miner_change_worker_param!(8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20);
+impl_lotus_json_for_miner_change_owner_address_params!(11, 12, 13, 14, 15, 16, 17, 18, 19, 20);
 impl_lotus_json_for_miner_extend_sector_expiration2_params!(
-    9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19
+    9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20
 );
-impl_lotus_json_for_miner_change_beneficiary_params!(9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19);
+impl_lotus_json_for_miner_change_beneficiary_params!(9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20);
 impl_lotus_json_for_miner_declare_faults_recovered_params!(
-    8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19
+    8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20
 );
 impl_lotus_json_for_miner_dispute_windowed_post_params!(
-    8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19
+    8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20
 );
 impl_lotus_json_for_recover_declaration_params_v9_and_above!(
-    9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19
+    9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20
 );
-impl_lotus_json_for_miner_post_partition_v9_and_above!(9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19);
+impl_lotus_json_for_miner_post_partition_v9_and_above!(
+    9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20
+);
 impl_lotus_json_for_miner_submit_windowed_post_params_v9_and_above!(fvm_shared2: 9);
 impl_lotus_json_for_miner_submit_windowed_post_params_v9_and_above!(fvm_shared3: 10, 11);
-impl_lotus_json_for_miner_submit_windowed_post_params_v9_and_above!(fvm_shared4: 12, 13, 14, 15, 16, 17, 18, 19);
+impl_lotus_json_for_miner_submit_windowed_post_params_v9_and_above!(fvm_shared4: 12, 13, 14, 15, 16, 17, 18, 19, 20);
 impl_lotus_json_for_miner_declare_faults_params_v9_and_above!(
-    9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19
+    9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20
 );
-impl_lotus_json_for_miner_declare_faults_params!(8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19);
+impl_lotus_json_for_miner_declare_faults_params!(8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20);
 impl_lotus_json_for_miner_termination_declaration_v9_and_above!(
-    9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19
+    9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20
 );
 impl_lotus_json_for_miner_terminate_sectors_params_v9_and_above!(
-    8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19
+    8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20
 );
-impl_lotus_json_for_miner_withdraw_balance_params!(8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19);
-impl_lotus_json_for_miner_change_multiaddrs_params!(8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19);
-impl_lotus_json_for_miner_compact_partitions_params!(9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19);
-impl_lotus_json_for_miner_compact_sector_numbers_params!(9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19);
-impl_lotus_json_for_miner_pre_commit_sector_params!(8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19);
+impl_lotus_json_for_miner_withdraw_balance_params!(
+    8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20
+);
+impl_lotus_json_for_miner_change_multiaddrs_params!(
+    8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20
+);
+impl_lotus_json_for_miner_compact_partitions_params!(9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20);
+impl_lotus_json_for_miner_compact_sector_numbers_params!(
+    9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20
+);
+impl_lotus_json_for_miner_pre_commit_sector_params!(
+    8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20
+);
 impl_lotus_json_for_miner_pre_commit_sector_and_batch_params!(
-    9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19
+    9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20
 );
 impl_lotus_json_for_miner_pre_commit_sector_batch2_params!(
-    9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19
+    9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20
 );
-impl_lotus_json_for_miner_prove_commit_sectors3_params!(13, 14, 15, 16, 17, 18, 19);
-impl_lotus_json_for_miner_prove_replica_updates3_params!(13, 14, 15, 16, 17, 18, 19);
+impl_lotus_json_for_miner_prove_commit_sectors3_params!(13, 14, 15, 16, 17, 18, 19, 20);
+impl_lotus_json_for_miner_prove_replica_updates3_params!(13, 14, 15, 16, 17, 18, 19, 20);
 impl_lotus_json_for_miner_report_consensus_fault_params!(
-    8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19
+    8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20
 );
-impl_lotus_json_for_miner_check_sector_proven_params!(8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19);
-impl_lotus_json_for_miner_apply_reward_params!(8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19);
+impl_lotus_json_for_miner_check_sector_proven_params!(
+    8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20
+);
+impl_lotus_json_for_miner_apply_reward_params!(8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20);
 impl_lotus_json_for_miner_prove_commit_aggregate_params_v9_to_v16!(9, 10, 11, 12, 13, 14, 15, 16);
 impl_lotus_json_for_miner_prove_replica_updates_params!(fvm_shared2: 8, 9);
 impl_lotus_json_for_miner_prove_replica_updates_params!(fvm_shared3: 10, 11);
 impl_lotus_json_for_miner_prove_replica_updates_params!(fvm_shared4: 12, 13, 14, 15, 16);
-impl_lotus_json_for_miner_is_controlling_address_param!(10, 11, 12, 13, 14, 15, 16, 17, 18, 19);
-impl_lotus_json_for_miner_max_termination_fee_params!(16, 17, 18, 19);
-impl_lotus_json_for_miner_change_peer_id_params!(8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19);
-impl_lotus_json_for_miner_sector_activation_manifest!(13, 14, 15, 16, 17, 18, 19);
-impl_lotus_json_for_miner_sector_update_manifest!(13, 14, 15, 16, 17, 18, 19);
-impl_miner_prove_commit_sector_params!(8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19);
+impl_lotus_json_for_miner_is_controlling_address_param!(10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20);
+impl_lotus_json_for_miner_max_termination_fee_params!(16, 17, 18, 19, 20);
+impl_lotus_json_for_miner_change_peer_id_params!(8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20);
+impl_lotus_json_for_miner_sector_activation_manifest!(13, 14, 15, 16, 17, 18, 19, 20);
+impl_lotus_json_for_miner_sector_update_manifest!(13, 14, 15, 16, 17, 18, 19, 20);
+impl_miner_prove_commit_sector_params!(8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20);
 impl_miner_extend_sector_expiration_params_v9_onwards!(9, 10, 11, 12, 13, 14, 15, 16);
 impl_miner_confirm_sector_proofs_param_v8_to_v13!(fvm_shared2: 8, 9);
 impl_miner_confirm_sector_proofs_param_v8_to_v13!(fvm_shared3: 10, 11,12, 13);
 impl_miner_deferred_cron_event_params_v14_onwards!(14, 15, 16, 17, 18, 19);
+impl_miner_deferred_cron_event_params_v20_onwards!(20);
 impl_miner_deferred_cron_event_params_v8_to_v13!(fvm_shared2: 8, 9);
 impl_miner_deferred_cron_event_params_v8_to_v13!(fvm_shared3: 10, 11, 12, 13);
 impl_miner_prove_replica_update_params2!(fvm_shared2: 9);
 impl_miner_prove_replica_update_params2!(fvm_shared3: 10, 11);
 impl_miner_prove_replica_update_params2!(fvm_shared4: 12);
-impl_lotus_json_for_miner_prove_commit_sector_ni_params!(14, 15, 16, 17, 18, 19);
-impl_miner_internal_sector_setup_for_preseal_params!(14, 15, 16, 17, 18, 19);
-impl_lotus_json_for_generate_sector_location_params!(18, 19);
-impl_lotus_json_sector_status_code!(18, 19);
-impl_lotus_json_for_validate_sector_status_change_params!(18, 19);
-impl_lotus_json_for_miner_upgrade_sector_quality_params!(19);
+impl_lotus_json_for_miner_prove_commit_sector_ni_params!(14, 15, 16, 17, 18, 19, 20);
+impl_miner_internal_sector_setup_for_preseal_params!(14, 15, 16, 17, 18, 19, 20);
+impl_lotus_json_for_generate_sector_location_params!(18, 19, 20);
+impl_lotus_json_sector_status_code!(18, 19, 20);
+impl_lotus_json_for_validate_sector_status_change_params!(18, 19, 20);
+impl_lotus_json_for_miner_upgrade_sector_quality_params!(19, 20);

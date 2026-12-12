@@ -1045,21 +1045,21 @@ macro_rules! impl_claim_params {
     };
 }
 
-impl_reward_constructor_params!(fvm_shared4::bigint: 12, 13, 14, 15, 16, 17, 18, 19);
+impl_reward_constructor_params!(fvm_shared4::bigint: 12, 13, 14, 15, 16, 17, 18, 19, 20);
 impl_reward_constructor_params!(fvm_shared3::bigint: 11);
-impl_award_block_reward_params!(8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19);
-impl_update_network_kpi_params!(fvm_shared4::bigint: 12, 13, 14, 15, 16, 17, 18, 19);
+impl_award_block_reward_params!(8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20);
+impl_update_network_kpi_params!(fvm_shared4::bigint: 12, 13, 14, 15, 16, 17, 18, 19, 20);
 impl_update_network_kpi_params!(fvm_shared3::bigint: 11);
-impl_reward_weight_record!(19);
-impl_reward_weight_record_update!(19);
-impl_reward_recipient_share!(19);
-impl_reward_distribution_init!(19);
-impl_reward_pending_write_op!(19);
-impl_set_weight_records_params!(19);
-impl_register_stream_params!(19);
-impl_remove_stream_params!(19);
-impl_set_distribution_params!(19);
-impl_replace_address_params!(19);
-impl_set_shares_params!(19);
-impl_cancel_pending_params!(19);
-impl_claim_params!(19);
+impl_reward_weight_record!(19, 20);
+impl_reward_weight_record_update!(19, 20);
+impl_reward_recipient_share!(19, 20);
+impl_reward_distribution_init!(19, 20);
+impl_reward_pending_write_op!(19, 20);
+impl_set_weight_records_params!(19, 20);
+impl_register_stream_params!(19, 20);
+impl_remove_stream_params!(19, 20);
+impl_set_distribution_params!(19, 20);
+impl_replace_address_params!(19, 20);
+impl_set_shares_params!(19, 20);
+impl_cancel_pending_params!(19, 20);
+impl_claim_params!(19, 20);

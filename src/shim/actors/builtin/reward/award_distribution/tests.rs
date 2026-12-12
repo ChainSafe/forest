@@ -14,7 +14,7 @@ use crate::shim::address::Address;
 use crate::utils::db::CborStoreExt as _;
 use cid::Cid;
 use fil_actor_reward_state::v19::{
-    ExplicitDistribution, RecipientShare, State as RewardState, Stream, StreamAccrual,
+    DENOM, ExplicitDistribution, RecipientShare, State as RewardState, Stream, StreamAccrual,
     StreamsState, WeightRecord,
 };
 

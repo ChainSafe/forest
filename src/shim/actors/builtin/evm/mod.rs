@@ -4,13 +4,13 @@
 use crate::lotus_json::HasLotusJson;
 use crate::shim::error::ExitCode;
 use ::cid::Cid;
-use fil_actor_evm_state::v19::{self as evm_latest, BytecodeHash, TransientData};
+use fil_actor_evm_state::v20::{self as evm_latest, BytecodeHash, TransientData};
 use fvm_shared2::address::Address;
 use serde::Serialize;
 use spire_enum::prelude::delegated_enum;
 
-pub use fil_actor_evm_state::evm_shared::v19::uints::U256;
-pub use fil_actor_evm_state::v19::Tombstone;
+pub use fil_actor_evm_state::evm_shared::v20::uints::U256;
+pub use fil_actor_evm_state::v20::Tombstone;
 
 /// EVM actor method.
 pub type Method = fil_actor_evm_state::v10::Method;
@@ -49,6 +49,7 @@ pub enum State {
     V17(fil_actor_evm_state::v17::State),
     V18(fil_actor_evm_state::v18::State),
     V19(fil_actor_evm_state::v19::State),
+    V20(fil_actor_evm_state::v20::State),
 }
 
 impl State {
@@ -60,7 +61,7 @@ impl State {
         nonce: u64,
         tombstone: Option<Tombstone>,
     ) -> Self {
-        State::V19(fil_actor_evm_state::v19::State {
+        State::V20(fil_actor_evm_state::v20::State {
             bytecode,
             bytecode_hash: BytecodeHash::from(bytecode_hash),
             contract_state,
@@ -105,10 +106,11 @@ pub enum TombstoneState {
     V17(fil_actor_evm_state::v17::Tombstone),
     V18(fil_actor_evm_state::v18::Tombstone),
     V19(fil_actor_evm_state::v19::Tombstone),
+    V20(fil_actor_evm_state::v20::Tombstone),
 }
 
 impl TombstoneState {
     pub fn default_latest_version(origin: fvm_shared4::ActorID, nonce: u64) -> Self {
-        TombstoneState::V19(fil_actor_evm_state::v19::Tombstone { origin, nonce })
+        TombstoneState::V20(fil_actor_evm_state::v20::Tombstone { origin, nonce })
     }
 }

@@ -5,7 +5,6 @@ use cid::Cid;
 use fvm_shared2::address::Address;
 use serde::Serialize;
 use spire_enum::prelude::delegated_enum;
-use std::borrow::Borrow as _;
 
 /// System actor address.
 pub const ADDRESS: Address = Address::new_id(0);
@@ -30,15 +29,32 @@ pub enum State {
     V17(fil_actor_system_state::v17::State),
     V18(fil_actor_system_state::v18::State),
     V19(fil_actor_system_state::v19::State),
+    V20(fil_actor_system_state::v20::State),
 }
 
 impl State {
-    pub fn default_latest_version(builtin_actors: cid::Cid) -> Self {
-        State::V19(fil_actor_system_state::v19::State { builtin_actors })
+    pub fn default_latest_version() -> Self {
+        State::V20(fil_actor_system_state::v20::State {})
     }
 
-    /// Returns the builtin actors Cid.
-    pub fn builtin_actors_cid(&self) -> &Cid {
-        delegate_state!(self.builtin_actors.borrow())
+    /// Returns the CID of the builtin actors list, or `None` from actors v20, where
+    /// [FIP-0123](https://github.com/filecoin-project/FIPs/blob/master/FIPS/fip-0123.md)
+    /// moves it to the state root.
+    pub fn builtin_actors_cid(&self) -> Option<&Cid> {
+        match self {
+            State::V8(st) => Some(&st.builtin_actors),
+            State::V9(st) => Some(&st.builtin_actors),
+            State::V10(st) => Some(&st.builtin_actors),
+            State::V11(st) => Some(&st.builtin_actors),
+            State::V12(st) => Some(&st.builtin_actors),
+            State::V13(st) => Some(&st.builtin_actors),
+            State::V14(st) => Some(&st.builtin_actors),
+            State::V15(st) => Some(&st.builtin_actors),
+            State::V16(st) => Some(&st.builtin_actors),
+            State::V17(st) => Some(&st.builtin_actors),
+            State::V18(st) => Some(&st.builtin_actors),
+            State::V19(st) => Some(&st.builtin_actors),
+            State::V20(_) => None,
+        }
     }
 }
