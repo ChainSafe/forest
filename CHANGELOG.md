@@ -31,6 +31,8 @@
 
 - [#7887](https://github.com/ChainSafe/forest/issues/7887): `Filecoin.AuthNew` returns an error when `expirationSecs` puts the expiry before 1970 or past the year 9999; previously a pre-1970 expiry produced a token that never expires, and some far-future values crashed the node.
 
+- [#7997](https://github.com/ChainSafe/forest/issues/7997): Fix the `resource unavaible` error (code: -32002) to match the revised metadata structure Lotus produces.
+
 ### Added
 
 - [#7885](https://github.com/ChainSafe/forest/issues/7885): Added the `--skip-enriched` daemon flag to skip downloading the enriched snapshots when importing a snapshot from a URL.
