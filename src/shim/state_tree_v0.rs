@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0, MIT
 // ported from commit hash b622af
 
-// The FVM crates only support state tree versions 3,4 and 5. This module
+// The FVM crates only support state tree versions 3 to 6. This module
 // contains read-only support for state tree version 0. This version is required
 // to parse genesis states. Ideally, we would have a library that supports _all_
 // state tree versions.
