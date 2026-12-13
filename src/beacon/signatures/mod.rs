@@ -53,13 +53,10 @@ pub fn verify_messages_unchained(
         return false;
     }
 
-    messages
-        .zip(signatures.par_iter())
-        .all(|(message, signature)| {
-            let hash = G1Projective::hash_to_curve(message, CSUITE_G1, &[]).to_affine();
-            blstrs::pairing(signature, &G2Affine::generator())
-                == blstrs::pairing(&hash, &public_key)
-        })
+    messages.iter().zip(signatures).all(|(message, signature)| {
+        let hash = G1Projective::hash_to_curve(message, CSUITE_G1, &[]).to_affine();
+        blstrs::pairing(signature, &G2Affine::generator()) == blstrs::pairing(&hash, &public_key)
+    })
 }
 
 /// Ported from <https://docs.rs/bls-signatures/0.15.0/src/bls_signatures/signature.rs.html#214>
