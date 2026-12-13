@@ -617,7 +617,7 @@ mod tests {
     use crate::db::MemoryDB;
     use crate::ipld::{ChainExportGuard, ChainExportKind};
     use crate::libp2p::PeerManager;
-    use crate::message_pool::MessagePool;
+    use crate::message_pool::{MessagePool, MpoolProvider};
     use crate::networks::ChainConfig;
     use crate::shim::address::Address;
     use crate::state_manager::StateManager;
@@ -647,9 +647,9 @@ mod tests {
         let mut services = JoinSet::new();
         let chain_config = Arc::new(ChainConfig::default());
         let cs = ChainStore::new(db, chain_config, genesis_header.clone()).unwrap();
-        let state_manager = StateManager::new(cs.shallow_clone()).unwrap();
+        let state_manager = StateManager::new(cs).unwrap();
         let mpool = MessagePool::new(
-            cs,
+            MpoolProvider::new(state_manager.shallow_clone()),
             network_send.clone(),
             Default::default(),
             state_manager.chain_config().clone(),

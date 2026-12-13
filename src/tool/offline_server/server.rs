@@ -13,7 +13,7 @@ use crate::db::{DbImpl, MemoryDB, car::ManyCar};
 use crate::genesis::read_genesis_header;
 use crate::key_management::{KeyStore, KeyStoreConfig};
 use crate::libp2p::PeerManager;
-use crate::message_pool::{MessagePool, MpoolPushGuards};
+use crate::message_pool::{MessagePool, MpoolProvider, MpoolPushGuards};
 use crate::networks::{ChainConfig, NetworkChain};
 use crate::prelude::*;
 use crate::rpc::eth::filter::EthEventHandler;
@@ -62,12 +62,12 @@ pub async fn offline_rpc_state(
     .await?;
     // let head_ts = db.heaviest_tipset()?;
     let chain_store = ChainStore::new(db.shallow_clone(), chain_config, genesis_header)?;
-    let state_manager = StateManager::new(chain_store.shallow_clone())?;
+    let state_manager = StateManager::new(chain_store)?;
     let (network_send, _) = flume::bounded(5);
     let (tipset_send, _) = flume::bounded(5);
 
     let message_pool = MessagePool::new(
-        chain_store,
+        MpoolProvider::new(state_manager.shallow_clone()),
         network_send.clone(),
         Default::default(),
         state_manager.chain_config().clone(),
