@@ -34,7 +34,7 @@ pub fn reveal_upgrade_logo(network_version: NetworkVersion) {
         NetworkVersion::V27 => reveal_golden_week_upgrade(),
         NetworkVersion::V28 => reveal_fire_horse_upgrade(),
         NetworkVersion::V29 => reveal_solstice_upgrade(),
-        NetworkVersion::V30 => reveal_nv30_upgrade(),
+        NetworkVersion::V30 => reveal_ponderosa_upgrade(),
         _ => reveal_three_trees(),
     }
 }
@@ -271,7 +271,32 @@ fn reveal_solstice_upgrade() {
     );
 }
 
-// TODO: define upgrade nv30 ascii art
-fn reveal_nv30_upgrade() {
-    info!("")
+/// Reveals the bark-plated elder of the burning woods, which sleeps through every fire.
+fn reveal_ponderosa_upgrade() {
+    info!(
+        r###"
+                             _.--""""""""""""--._
+                        _.-""__/  \__/  \__/  \__""-._
+                     .-" \__/  \()/  \__/  \()/  \__/ "-.
+                   .' \__/oo\__/  \__/  \__/  \__/oo\__/ `.
+                  / __/  \__/@@\__/  \__/  \__/@@\__/  \__ \
+                 ; /  \__/  \__/  \__/()\__/  \__/  \__/  \ ;
+                 | \__/  \__/  \()/  \__/  \()/  \__/  \__/ |
+                 ; /  \@@/  \__/  \__/  \__/  \__/  \@@/  \ ;
+                  \ __/  \__/  \__/oo\__/oo\__/  \__/  \__ /
+                   `. \__/  \__/  \__/  \__/  \__/  \__/ .'
+                     `-.  \/\/\/\/\/\/\/\/\/\/\/\/\/\/  .-'
+                        `-.\/\/\/\/\/\/\/\/\/\/\/\/\/.-'
+                 _.._      `-.____________________.-'      _.._
+              .-'    `-.    _/ \     / \/ \     / \_    .-'    `-.
+            .'  .--.    `--'  .'   .'  /\  `.   `.  `--'    .--.  `.
+           /  .'    `.      .'   .'   /\   `.   `.      .'    `.  \
+          (  (  (@)  )    .'    (    (  )    )    `.    (  (@)  )  )
+           \  `.    .'  .'  .-.  \    \/    /  .-.  `.  `.    .'  /
+            `.  `--'  .'   (   )  `.   )(   .'  (   )   `.  `--'  .'
+       )  (   `-..-' (  )   `-'  (  ) () (  )  `-'   (  ) `-..-'   )  (
+      ( )  ) (    ) ( (  )  ( (  ) ( (  ) ) (  ) )  (  ) ) (    ) (  ( )
+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+        "###
+    );
 }

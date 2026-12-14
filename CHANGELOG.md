@@ -39,6 +39,8 @@
 
 ### Changed
 
+- [#XXXX](https://github.com/ChainSafe/forest/pull/XXXX): `Filecoin.StateGetNetworkParams` now reports `UpgradePonderosaHeight` (NV30) in place of the `UpgradeXxHeight` placeholder, matching Lotus. The upgrade is not scheduled on any network yet.
+
 - [#7887](https://github.com/ChainSafe/forest/issues/7887): `forest-cli sync status` and the `forest-tool api compare` report print timestamps in RFC 3339 with a `Z` suffix.
 
 - [#8002](https://github.com/ChainSafe/forest/pull/8002): Forest runs at most one `hello`-triggered tipset fetch per peer at a time.

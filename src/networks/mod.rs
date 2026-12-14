@@ -177,6 +177,7 @@ pub enum Height {
     GoldenWeek,
     FireHorse,
     Solstice,
+    Ponderosa,
     Xx,
 }
 
@@ -220,7 +221,8 @@ impl From<Height> for NetworkVersion {
             Height::GoldenWeek => NetworkVersion::V27,
             Height::FireHorse => NetworkVersion::V28,
             Height::Solstice => NetworkVersion::V29,
-            Height::Xx => NetworkVersion::V30,
+            Height::Ponderosa => NetworkVersion::V30,
+            Height::Xx => NetworkVersion::V31,
         }
     }
 }
@@ -705,7 +707,7 @@ mod tests {
     fn heights_are_present(height_infos: &IndexMap<Height, HeightInfo>) {
         /// These are required heights that need to be defined for all networks, for, e.g., conformance
         /// with `Filecoin.StateGetNetworkParams` RPC method.
-        const REQUIRED_HEIGHTS: [Height; 33] = [
+        const REQUIRED_HEIGHTS: [Height; 34] = [
             Height::Breeze,
             Height::Smoke,
             Height::Ignition,
@@ -738,6 +740,7 @@ mod tests {
             Height::GoldenWeek,
             Height::FireHorse,
             Height::Solstice,
+            Height::Ponderosa,
             Height::Xx,
         ];
 
