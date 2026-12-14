@@ -78,6 +78,11 @@ impl ServerError {
         )
     }
 
+    #[cfg(test)]
+    fn data(&self) -> Option<&serde_json::value::RawValue> {
+        self.inner.data()
+    }
+
     pub fn unsupported_method() -> Self {
         Self::new(
             implementation_defined_errors::UNSUPPORTED_METHOD,
@@ -110,7 +115,7 @@ impl From<anyhow::Error> for ServerError {
             return Self::new(
                 implementation_defined_errors::EXPENSIVE_FORK_CODE,
                 sm_error.to_string(),
-                Some(serde_json::Value::from(*epoch)),
+                Some(serde_json::json!({"reason": "expensive-fork", "epoch": epoch })),
             );
         }
 
@@ -208,5 +213,22 @@ impl<T> From<flume::SendError<T>> for ServerError {
 impl<T> From<tokio::sync::mpsc::error::SendError<T>> for ServerError {
     fn from(e: tokio::sync::mpsc::error::SendError<T>) -> Self {
         Self::internal_error(e, None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ErrorCode, ServerError};
+    use crate::state_manager::Error as SmError;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn expensive_fork_error() {
+        let epoch: i64 = 1234567890;
+        let error = SmError::ExpensiveFork { epoch };
+        let converted = ServerError::from(anyhow::anyhow!(error));
+        assert_eq!(converted.known_code(), ErrorCode::ServerError(-32002));
+        let data: Value = serde_json::from_str(converted.data().map_or("{}", |d| d.get())).unwrap();
+        assert_eq!(data, json!({"reason": "expensive-fork", "epoch": epoch }));
     }
 }
