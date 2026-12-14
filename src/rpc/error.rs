@@ -220,16 +220,13 @@ impl<T> From<tokio::sync::mpsc::error::SendError<T>> for ServerError {
 mod tests {
     use super::{ErrorCode, ServerError};
     use crate::state_manager::Error as SmError;
-    use anyhow::Context as _;
     use serde_json::{Value, json};
 
     #[test]
     fn expensive_fork_error() {
         let epoch: i64 = 1234567890;
         let error = SmError::ExpensiveFork { epoch };
-        let result: Result<(), anyhow::Error> =
-            Err(error).context("This is a golden fork, so it's really expensive");
-        let converted = ServerError::from(result.unwrap_err());
+        let converted = ServerError::from(anyhow::anyhow!(error));
         assert_eq!(converted.known_code(), ErrorCode::ServerError(-32002));
         let data: Value = serde_json::from_str(converted.data().map_or("{}", |d| d.get())).unwrap();
         assert_eq!(data, json!({"reason": "expensive-fork", "epoch": epoch }));
