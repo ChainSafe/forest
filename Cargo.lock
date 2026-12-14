@@ -2824,7 +2824,7 @@ dependencies = [
  "fvm_ipld_encoding",
  "fvm_shared 2.13.0",
  "fvm_shared 3.15.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "num-derive 0.5.1",
  "num-traits",
  "serde",
@@ -2839,7 +2839,7 @@ dependencies = [
  "fvm_ipld_encoding",
  "fvm_shared 2.13.0",
  "fvm_shared 3.15.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "num-derive 0.5.1",
  "num-traits",
  "serde",
@@ -2858,7 +2858,7 @@ dependencies = [
  "fvm_ipld_encoding",
  "fvm_shared 2.13.0",
  "fvm_shared 3.15.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "lazy_static",
  "num-derive 0.5.1",
  "num-traits",
@@ -2874,7 +2874,7 @@ dependencies = [
  "fil_actor_evm_state",
  "fvm_ipld_encoding",
  "fvm_shared 3.15.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "num-derive 0.5.1",
  "num-traits",
  "serde",
@@ -2888,7 +2888,7 @@ checksum = "7c49e252feff4953fa86d39ddeb4fed3bf3aebcaaa92337da4f795aad4a09f82"
 dependencies = [
  "fvm_ipld_encoding",
  "fvm_shared 3.15.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "num-derive 0.5.1",
  "num-traits",
  "serde",
@@ -2905,7 +2905,7 @@ dependencies = [
  "frc42_dispatch",
  "fvm_ipld_encoding",
  "fvm_shared 3.15.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "hex",
  "hex-literal",
  "num-derive 0.5.1",
@@ -2928,7 +2928,7 @@ dependencies = [
  "fvm_ipld_hamt",
  "fvm_shared 2.13.0",
  "fvm_shared 3.15.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "num-derive 0.5.1",
  "num-traits",
  "serde",
@@ -2951,7 +2951,7 @@ dependencies = [
  "fvm_ipld_hamt",
  "fvm_shared 2.13.0",
  "fvm_shared 3.15.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "ipld-core",
  "lazy_static",
  "multihash-codetable",
@@ -2980,7 +2980,7 @@ dependencies = [
  "fvm_ipld_hamt",
  "fvm_shared 2.13.0",
  "fvm_shared 3.15.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "itertools 0.15.0",
  "lazy_static",
  "multihash-codetable",
@@ -3007,7 +3007,7 @@ dependencies = [
  "fvm_ipld_hamt",
  "fvm_shared 2.13.0",
  "fvm_shared 3.15.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "indexmap 2.14.2",
  "integer-encoding",
  "num-derive 0.5.1",
@@ -3027,7 +3027,7 @@ dependencies = [
  "fvm_ipld_encoding",
  "fvm_shared 2.13.0",
  "fvm_shared 3.15.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "num-derive 0.5.1",
  "num-traits",
  "serde",
@@ -3048,7 +3048,7 @@ dependencies = [
  "fvm_ipld_hamt",
  "fvm_shared 2.13.0",
  "fvm_shared 3.15.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "integer-encoding",
  "lazy_static",
  "num-derive 0.5.1",
@@ -3070,7 +3070,7 @@ dependencies = [
  "fvm_ipld_encoding",
  "fvm_shared 2.13.0",
  "fvm_shared 3.15.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "lazy_static",
  "log",
  "multihash-codetable",
@@ -3091,7 +3091,7 @@ dependencies = [
  "fvm_ipld_blockstore",
  "fvm_ipld_encoding",
  "fvm_shared 2.13.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "multihash-codetable",
  "num-derive 0.5.1",
  "num-traits",
@@ -3112,7 +3112,7 @@ dependencies = [
  "fvm_ipld_encoding",
  "fvm_shared 2.13.0",
  "fvm_shared 3.15.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "log",
  "num-derive 0.5.1",
  "num-traits",
@@ -3136,7 +3136,7 @@ dependencies = [
  "fvm_ipld_hamt",
  "fvm_shared 2.13.0",
  "fvm_shared 3.15.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "integer-encoding",
  "itertools 0.15.0",
  "lazy_static",
@@ -3398,14 +3398,14 @@ dependencies = [
  "futures",
  "fvm 2.13.0",
  "fvm 3.15.0",
- "fvm 4.9.0",
+ "fvm 4.10.0",
  "fvm_actor_utils",
  "fvm_ipld_blockstore",
  "fvm_ipld_encoding",
  "fvm_ipld_kamt",
  "fvm_shared 2.13.0",
  "fvm_shared 3.15.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "get-size2",
  "gethostname",
  "git-version",
@@ -3584,7 +3584,7 @@ dependencies = [
  "frc42_macros",
  "fvm_ipld_encoding",
  "fvm_sdk",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "thiserror 2.0.21",
 ]
 
@@ -3595,7 +3595,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7ebc49661d3aed2d87d82b1709f2d976a5e2c80530ad7c15cfddbdb121bb7eec"
 dependencies = [
  "fvm_sdk",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "thiserror 2.0.21",
 ]
 
@@ -3624,7 +3624,7 @@ dependencies = [
  "fvm_ipld_encoding",
  "fvm_ipld_hamt",
  "fvm_sdk",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "integer-encoding",
  "multihash-codetable",
  "num-traits",
@@ -3866,9 +3866,9 @@ dependencies = [
 
 [[package]]
 name = "fvm"
-version = "4.9.0"
+version = "4.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9e463a3d43625aef0cb3000f8bae740d8307ea5a0e1da377edc251fcfe51f801"
+checksum = "6bfa6e3944bad950acc36562e870349d9425a5097466f3b20102ab6b06eab16b"
 dependencies = [
  "ambassador 0.4.2",
  "anyhow",
@@ -3880,7 +3880,7 @@ dependencies = [
  "fvm_ipld_blockstore",
  "fvm_ipld_encoding",
  "fvm_ipld_hamt",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "lazy_static",
  "log",
  "minstant",
@@ -3931,7 +3931,7 @@ dependencies = [
  "fvm_ipld_blockstore",
  "fvm_ipld_encoding",
  "fvm_sdk",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "multihash-codetable",
  "num-traits",
  "serde",
@@ -4034,13 +4034,13 @@ dependencies = [
 
 [[package]]
 name = "fvm_sdk"
-version = "4.9.0"
+version = "4.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fb9ee86f97721a6969351a4ccf495e701f85818b2564be232b73885717704652"
+checksum = "fb04c83ca76b30a9358c0fb8fcfe508a709a80fa5d7da5534897c17a96c96c11"
 dependencies = [
  "cid",
  "fvm_ipld_encoding",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "lazy_static",
  "log",
  "num-traits",
@@ -4105,9 +4105,9 @@ dependencies = [
 
 [[package]]
 name = "fvm_shared"
-version = "4.9.0"
+version = "4.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "79872c054d06393311b95c166b04ac543eb5726947b3d0c9b57cea0bb0e10e25"
+checksum = "e8736e3769116e71755a8cceb8e0633c266d936003fb22825036ab41dd699675"
 dependencies = [
  "anyhow",
  "arbitrary",
