@@ -103,7 +103,6 @@ pub static HEIGHT_INFOS: LazyLock<IndexMap<Height, HeightInfo>> = LazyLock::new(
         // 2026-09-28T12:59:30Z
         make_height!(Solstice, 4_109_133, get_bundle_cid("v19.0.1")),
         make_height!(Ponderosa, UPGRADE_HEIGHT_UNSCHEDULED),
-        make_height!(Xx, UPGRADE_HEIGHT_UNSCHEDULED),
     ])
 });
 

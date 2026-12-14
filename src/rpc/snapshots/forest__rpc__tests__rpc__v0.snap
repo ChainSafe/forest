@@ -6784,7 +6784,6 @@ components:
         - UpgradeGoldenWeekHeight
         - UpgradeFireHorseHeight
         - UpgradeSolsticeHeight
-        - UpgradePonderosaHeight
         - UpgradeXxHeight
     GasTrace:
       type: object

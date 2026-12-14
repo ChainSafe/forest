@@ -297,6 +297,9 @@ fn reveal_ponderosa_upgrade() {
        )  (   `-..-' (  )   `-'  (  ) () (  )  `-'   (  ) `-..-'   )  (
       ( )  ) (    ) ( (  )  ( (  ) ( (  ) ) (  ) )  (  ) ) (    ) (  ( )
      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+                  That is not burned which can eternal lie,
+                  and with strange aeons even fire may die.
         "###
     );
 }

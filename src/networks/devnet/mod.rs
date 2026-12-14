@@ -179,13 +179,7 @@ pub static HEIGHT_INFOS: LazyLock<IndexMap<Height, HeightInfo>> = LazyLock::new(
             get_upgrade_height_from_env("FOREST_SOLSTICE_HEIGHT").unwrap_or(200),
             get_bundle_cid("v19.0.1")
         ),
-        make_height!(Ponderosa, 
-            // TODO: define the `or` value
-            get_upgrade_height_from_env("FOREST_PONDEROSA_HEIGHT").unwrap_or(0),
-            // TODO: define the bundle version
-            get_bundle_cid("v19.0.1")
-        ),
-        make_height!(Xx, UPGRADE_HEIGHT_UNSCHEDULED),
+        make_height!(Ponderosa, UPGRADE_HEIGHT_UNSCHEDULED),
     ]);
     for ((prev, prev_info), (next, next_info)) in Height::iter()
         .filter_map(|height| Some((height, height_infos.get(&height)?)))
