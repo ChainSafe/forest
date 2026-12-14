@@ -3353,8 +3353,7 @@ pub struct ForkUpgradeParams {
     upgrade_golden_week_height: ChainEpoch,
     upgrade_fire_horse_height: ChainEpoch,
     upgrade_solstice_height: ChainEpoch,
-    // Lotus still names the NV30 (Ponderosa) height `UpgradeXxHeight`.
-    upgrade_xx_height: ChainEpoch,
+    upgrade_ponderosa_height: ChainEpoch,
 }
 
 impl TryFrom<&ChainConfig> for ForkUpgradeParams {
@@ -3405,7 +3404,7 @@ impl TryFrom<&ChainConfig> for ForkUpgradeParams {
             upgrade_golden_week_height: get_height(GoldenWeek)?,
             upgrade_fire_horse_height: get_height(FireHorse)?,
             upgrade_solstice_height: get_height(Solstice)?,
-            upgrade_xx_height: get_height(Ponderosa)?,
+            upgrade_ponderosa_height: get_height(Ponderosa)?,
         })
     }
 }
