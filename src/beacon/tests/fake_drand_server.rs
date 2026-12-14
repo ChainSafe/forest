@@ -18,7 +18,8 @@ use url::Url;
 /// One `drand` chain served by a [`FakeDrandServer`], keyed by `info.hash` like a real relay.
 pub struct FakeDrandChain {
     pub info: ChainInfo<'static>,
-    pub entries: Vec<BeaconEntryJson>,
+    /// The document served for each requested round.
+    pub rounds: HashMap<u64, BeaconEntryJson>,
 }
 
 impl FakeDrandChain {
@@ -26,7 +27,7 @@ impl FakeDrandChain {
     pub fn quicknet() -> Self {
         Self {
             info: QUICKNET_CHAIN_INFO,
-            entries: vec![
+            rounds: [
                 BeaconEntryJson {
                     round: 1,
                     randomness: "1466a6cd24e327188770752f6134001c64d6efcc590ccc26b721611ad96f165a".into(),
@@ -69,17 +70,15 @@ impl FakeDrandChain {
                     signature: "b9e7e1e3d7d9cf17a9f4703abfae4c137acfbef1fdb45715a98422c244a499ea381c7fd759851ed8eeb8a03d778959b3".into(),
                     previous_signature: None,
                 },
-            ],
+            ]
+            .into_iter()
+            .map(|entry| (entry.round, entry))
+            .collect(),
         }
     }
 }
 
-struct Chain {
-    info: ChainInfo<'static>,
-    rounds: HashMap<u64, BeaconEntryJson>,
-}
-
-type Chains = Arc<HashMap<String, Chain>>;
+type Chains = Arc<HashMap<String, FakeDrandChain>>;
 
 /// Serves the subset of the `drand` HTTP API that [`crate::beacon::DrandBeacon`] uses
 /// (`/{hash}/info` and `/{hash}/public/{round}`) from in-memory documents on a random
@@ -93,21 +92,7 @@ impl FakeDrandServer {
         let chains: Chains = Arc::new(
             chains
                 .into_iter()
-                .map(|chain| {
-                    let rounds = chain
-                        .entries
-                        .into_iter()
-                        .map(|entry| (entry.round, entry))
-                        .collect();
-                    let hash = chain.info.hash.to_string();
-                    (
-                        hash,
-                        Chain {
-                            info: chain.info,
-                            rounds,
-                        },
-                    )
-                })
+                .map(|chain| (chain.info.hash.to_string(), chain))
                 .collect(),
         );
 
@@ -192,7 +177,10 @@ mod tests {
     fn start_drand_server() -> FakeDrandServer {
         FakeDrandServer::start(vec![FakeDrandChain {
             info: chain_info(),
-            entries: vec![round_entry(1), round_entry(2)],
+            rounds: [1, 2]
+                .into_iter()
+                .map(|round| (round, round_entry(round)))
+                .collect(),
         }])
     }
 
