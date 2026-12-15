@@ -73,7 +73,7 @@ impl<BS: Blockstore> ActorMigration<BS> for RetiredActorMigrator {
 mod tests {
     use super::*;
     use crate::db::MemoryDB;
-    use crate::networks::ACTOR_BUNDLES_METADATA;
+    use crate::networks::devnet_bundle;
     use crate::shim::econ::TokenAmount;
     use crate::shim::state_tree::{ActorState, StateTreeVersion};
     use cid::Cid;
@@ -82,11 +82,7 @@ mod tests {
     type Store = Arc<MemoryDB>;
 
     fn manifest() -> &'static BuiltinActorManifest {
-        &ACTOR_BUNDLES_METADATA
-            .values()
-            .find(|bundle| bundle.manifest.get(BuiltinActor::DataCap).is_ok())
-            .unwrap()
-            .manifest
+        &devnet_bundle("v19.0.1").manifest
     }
 
     const RETIRED: [Address; 4] = [

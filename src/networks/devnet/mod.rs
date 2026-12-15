@@ -10,8 +10,8 @@ use strum::IntoEnumIterator as _;
 use crate::{eth::EthChainId, make_height, shim::version::NetworkVersion};
 
 use super::{
-    DrandPoint, Height, HeightInfo, NetworkChain, UPGRADE_HEIGHT_UNSCHEDULED,
-    actors_bundle::ACTOR_BUNDLES_METADATA, drand::DRAND_QUICKNET, get_upgrade_height_from_env,
+    DrandPoint, Height, HeightInfo, UPGRADE_HEIGHT_UNSCHEDULED, actors_bundle::devnet_bundle,
+    drand::DRAND_QUICKNET, get_upgrade_height_from_env,
 };
 
 // https://github.com/ethereum-lists/chains/blob/6b1e3ccad1cfcaae5aa1ab917960258f0ef1a6b6/_data/chains/eip155-31415926.json
@@ -179,7 +179,12 @@ pub static HEIGHT_INFOS: LazyLock<IndexMap<Height, HeightInfo>> = LazyLock::new(
             get_upgrade_height_from_env("FOREST_SOLSTICE_HEIGHT").unwrap_or(200),
             get_bundle_cid("v19.0.1")
         ),
-        make_height!(Ponderosa, UPGRADE_HEIGHT_UNSCHEDULED),
+        make_height!(
+            Ponderosa,
+            get_upgrade_height_from_env("FOREST_PONDEROSA_HEIGHT")
+                .unwrap_or(UPGRADE_HEIGHT_UNSCHEDULED),
+            get_bundle_cid("v20.0.0-rc1")
+        ),
     ]);
     for ((prev, prev_info), (next, next_info)) in Height::iter()
         .filter_map(|height| Some((height, height_infos.get(&height)?)))
@@ -197,10 +202,7 @@ pub static HEIGHT_INFOS: LazyLock<IndexMap<Height, HeightInfo>> = LazyLock::new(
 });
 
 fn get_bundle_cid(version: &str) -> Cid {
-    ACTOR_BUNDLES_METADATA
-        .get(&(NetworkChain::Devnet("devnet".into()), version.into()))
-        .expect("bundle must be defined")
-        .bundle_cid
+    devnet_bundle(version).bundle_cid
 }
 
 pub(super) static DRAND_SCHEDULE: LazyLock<[DrandPoint<'static>; 1]> = LazyLock::new(|| {

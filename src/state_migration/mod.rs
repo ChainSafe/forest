@@ -33,7 +33,6 @@ mod nv26fix;
 mod nv27;
 mod nv28;
 mod nv29;
-#[allow(unused)] // not registered in `get_migrations` until the NV30 bundle exists
 mod nv30;
 mod type_migrations;
 
@@ -108,6 +107,7 @@ where
                 (Height::GoldenWeek, Some(nv27::run_migration::<DB>)),
                 (Height::FireHorse, Some(nv28::run_migration::<DB>)),
                 (Height::Solstice, Some(nv29::run_migration::<DB>)),
+                (Height::Ponderosa, Some(nv30::run_migration::<DB>)),
             ]
         }
     }

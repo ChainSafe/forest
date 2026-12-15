@@ -125,6 +125,23 @@ pub struct ActorBundleMetadata {
 }
 
 impl ActorBundleMetadata {
+    /// Writes the bundle's manifest root and actor list, without the actor code, to `store`.
+    #[cfg(test)]
+    pub fn put_manifest(&self, store: &impl fvm_ipld_blockstore::Blockstore) {
+        use crate::utils::db::CborStoreExt as _;
+        let actor_list = self
+            .manifest
+            .builtin_actors()
+            .map(|(actor, code)| (actor.name(), code))
+            .collect_vec();
+        let actor_list_cid = store.put_cbor_default(&actor_list).unwrap();
+        assert_eq!(actor_list_cid, self.manifest.source_cid());
+        assert_eq!(
+            store.put_cbor_default(&(1u32, actor_list_cid)).unwrap(),
+            self.bundle_cid
+        );
+    }
+
     pub fn actor_major_version(&self) -> anyhow::Result<u64> {
         self.version
             .trim_start_matches('v')
@@ -136,6 +153,13 @@ impl ActorBundleMetadata {
 }
 
 type ActorBundleMetadataMap = HashMap<(NetworkChain, String), ActorBundleMetadata>;
+
+/// Returns the devnet bundle metadata of the given release, e.g. `v20.0.0-rc1`.
+pub fn devnet_bundle(version: &str) -> &'static ActorBundleMetadata {
+    ACTOR_BUNDLES_METADATA
+        .get(&(NetworkChain::Devnet("devnet".into()), version.into()))
+        .expect("bundle must be defined")
+}
 
 pub static ACTOR_BUNDLES_METADATA: LazyLock<ActorBundleMetadataMap> = LazyLock::new(|| {
     let json: &str = include_str!("../../build/manifest.json");

@@ -5,17 +5,20 @@
 
 use super::fil_plus::{RetiredActorMigrator, remove_fil_plus_actors};
 use super::power::PowerMigrator;
-use super::{SystemStateOld, system, verifier::Verifier};
+use super::system::SystemMigrator;
+use super::{SystemStateOld, verifier::Verifier};
 use crate::networks::{ChainConfig, Height};
 use crate::prelude::*;
 use crate::shim::{
     address::Address,
     clock::ChainEpoch,
     machine::{BuiltinActor, BuiltinActorManifest},
-    state_tree::{StateTree, StateTreeVersion},
+    state_tree::{ActorTypes, StateTree},
 };
 use crate::state_migration::common::{Migrator, StateMigration, migrators::nil_migrator};
 use crate::utils::db::CborStoreExt as _;
+
+const ACTORS_VERSION: u64 = 20;
 
 fn load_current_manifest<BS: Blockstore>(
     store: &BS,
@@ -59,7 +62,9 @@ impl<BS: Blockstore> StateMigration<BS> {
 
         self.add_migrator(
             current_manifest.get_system(),
-            system::system_migrator(new_manifest),
+            Arc::new(SystemMigrator {
+                new_code_cid: new_manifest.get_system(),
+            }),
         );
         self.add_migrator(
             current_manifest.get(BuiltinActor::Power)?,
@@ -107,25 +112,130 @@ where
     remove_fil_plus_actors(&mut actors_in, &current_manifest)?;
     let actors_in = StateTree::new_from_root(blockstore, &actors_in.flush()?)?;
 
-    // TODO: should we change to V6 given FIP-0123?
-    let actors_out = StateTree::new(blockstore, StateTreeVersion::V5)?;
+    let actors_out = StateTree::new_v6(
+        blockstore,
+        &ActorTypes {
+            actors_version: ACTORS_VERSION,
+            manifest: *new_manifest_cid,
+        },
+    )?;
     migration.migrate_state_tree(blockstore, epoch, actors_in, actors_out)
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::SystemStateNew;
+    use super::super::fil_plus::{GENESIS_VERIFIER, VERIFIED_REGISTRY_ROOT_KEY};
     use super::*;
     use crate::db::MemoryDB;
-    use crate::networks::ACTOR_BUNDLES_METADATA;
+    use crate::networks::devnet_bundle;
+    use crate::shim::econ::TokenAmount;
+    use crate::shim::state_tree::{ActorState, StateRoot, StateTreeVersion};
+
+    fn actor(code: Cid, state: Cid, balance: u64) -> ActorState {
+        ActorState::new(code, state, TokenAmount::from_atto(balance), 0, None)
+    }
+
+    #[test]
+    fn migrates_v5_tree_to_v6() {
+        let store = Arc::new(MemoryDB::default());
+        let v19 = devnet_bundle("v19.0.1");
+        let v20 = devnet_bundle("v20.0.0-rc1");
+        v19.put_manifest(&store);
+        v20.put_manifest(&store);
+        let code = |actor: BuiltinActor| v19.manifest.get(actor).unwrap();
+        let unread = store.put_cbor_default(&()).unwrap();
+        let system = store
+            .put_cbor_default(&SystemStateOld {
+                builtin_actors: v19.manifest.source_cid(),
+            })
+            .unwrap();
+        let power = store
+            .put_cbor_default(&fil_actor_power_state::v19::State::new(&store).unwrap())
+            .unwrap();
+        let account = Address::new_id(1000);
+        let mut tree = StateTree::new(&store, StateTreeVersion::V5).unwrap();
+        for (address, actor) in [
+            (
+                Address::SYSTEM_ACTOR,
+                actor(code(BuiltinActor::System), system, 0),
+            ),
+            (
+                Address::POWER_ACTOR,
+                actor(code(BuiltinActor::Power), power, 0),
+            ),
+            (
+                Address::VERIFIED_REGISTRY_ACTOR,
+                actor(code(BuiltinActor::VerifiedRegistry), unread, 1),
+            ),
+            (
+                Address::DATACAP_TOKEN_ACTOR,
+                actor(code(BuiltinActor::DataCap), unread, 2),
+            ),
+            (
+                VERIFIED_REGISTRY_ROOT_KEY,
+                actor(code(BuiltinActor::Multisig), unread, 3),
+            ),
+            (
+                GENESIS_VERIFIER,
+                actor(code(BuiltinActor::Account), unread, 4),
+            ),
+            (
+                Address::BURNT_FUNDS_ACTOR,
+                actor(code(BuiltinActor::Account), unread, 10),
+            ),
+            (account, actor(code(BuiltinActor::Account), unread, 5)),
+        ] {
+            tree.set_actor(&address, actor).unwrap();
+        }
+        let state = tree.flush().unwrap();
+
+        let new_state = run_migration(&ChainConfig::devnet(), &store, &state, 0).unwrap();
+
+        let root: StateRoot = store.get_cbor_required(&new_state).unwrap();
+        assert_eq!(StateTreeVersion::from(root.version), StateTreeVersion::V6);
+        let actor_types: ActorTypes = store.get_cbor_required(&root.info).unwrap();
+        assert_eq!(
+            actor_types,
+            ActorTypes {
+                actors_version: 20,
+                manifest: v20.bundle_cid,
+            }
+        );
+        let tree = StateTree::new_from_root(&store, &new_state).unwrap();
+        let system = tree.get_required_actor(&Address::SYSTEM_ACTOR).unwrap();
+        assert_eq!(system.code, v20.manifest.get_system());
+        assert_eq!(
+            system.state,
+            store.put_cbor_default(&SystemStateNew {}).unwrap()
+        );
+        let new_code = |actor: BuiltinActor| v20.manifest.get(actor).unwrap();
+        let power = tree.get_required_actor(&Address::POWER_ACTOR).unwrap();
+        assert_eq!(power.code, new_code(BuiltinActor::Power));
+        // Decoding as v20 would fail on an unmigrated v19 state, which still has the two ramp fields.
+        store
+            .get_cbor_required::<fil_actor_power_state::v20::State>(&power.state)
+            .unwrap();
+        assert_eq!(
+            tree.get_required_actor(&account).unwrap().code,
+            new_code(BuiltinActor::Account)
+        );
+        for id in [6, 7, 80, 81] {
+            assert!(tree.get_actor(&Address::new_id(id)).unwrap().is_none());
+        }
+        let burnt_funds = tree
+            .get_required_actor(&Address::BURNT_FUNDS_ACTOR)
+            .unwrap();
+        assert_eq!(
+            TokenAmount::from(&burnt_funds.balance),
+            TokenAmount::from_atto(20)
+        );
+    }
 
     #[test]
     fn rejects_new_manifest_with_retired_actor() {
-        let manifest = &ACTOR_BUNDLES_METADATA
-            .values()
-            .find(|bundle| bundle.manifest.get(BuiltinActor::DataCap).is_ok())
-            .unwrap()
-            .manifest;
+        let v19 = &devnet_bundle("v19.0.1").manifest;
         let mut migration = StateMigration::<MemoryDB>::new(None);
-        assert!(migration.add_nv30_migrations(manifest, manifest).is_err());
+        assert!(migration.add_nv30_migrations(v19, v19).is_err());
     }
 }

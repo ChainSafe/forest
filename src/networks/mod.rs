@@ -29,6 +29,8 @@ use crate::{make_butterfly_policy, make_calibnet_policy, make_devnet_policy, mak
 pub use network_name::{GenesisNetworkName, StateNetworkName};
 
 mod actors_bundle;
+#[cfg(test)]
+pub use actors_bundle::devnet_bundle;
 pub use actors_bundle::{
     ACTOR_BUNDLES, ACTOR_BUNDLES_METADATA, ActorBundleInfo, ActorBundleMetadata,
     generate_actor_bundle, get_actor_bundles_metadata,

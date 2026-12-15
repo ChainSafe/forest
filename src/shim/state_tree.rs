@@ -1,7 +1,10 @@
 // Copyright 2019-2026 ChainSafe Systems
 // SPDX-License-Identifier: Apache-2.0, MIT
 use super::actors::LoadActorStateFromBlockstore;
-pub use super::fvm_shared_latest::{ActorID, state::StateRoot};
+pub use super::fvm_shared_latest::{
+    ActorID,
+    state::{ActorTypes, StateRoot},
+};
 use crate::{
     blocks::Tipset,
     networks::{ACTOR_BUNDLES_METADATA, ActorBundleMetadata},
@@ -168,6 +171,15 @@ where
         } else {
             bail!("Can't create a valid state tree for the given version.");
         }
+    }
+
+    /// Creates an empty version 6 state tree whose actors resolve their code through
+    /// `actor_types`, see [FIP-0123](https://github.com/filecoin-project/FIPs/blob/master/FIPS/fip-0123.md).
+    pub fn new_v6(store: &S, actor_types: &ActorTypes) -> anyhow::Result<Self> {
+        Ok(StateTree::FvmV4(StateTreeV4::new_v6(
+            store.shallow_clone(),
+            actor_types,
+        )?))
     }
 
     pub fn new_from_root(store: &S, c: &Cid) -> anyhow::Result<Self> {
