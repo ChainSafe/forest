@@ -3648,11 +3648,11 @@ impl HasLotusJson for fil_actor_miner_state::v14::ConfirmSectorProofsParams {
     }
 }
 
-macro_rules! impl_miner_deferred_cron_event_params_v14_onwards {
+macro_rules! impl_miner_deferred_cron_event_params_v14_to_v19 {
     ($($version:literal), +) => {
         $(
             paste! {
-                mod [<impl_miner_deferred_cron_event_params_v14_onwards_ $version>] {
+                mod [<impl_miner_deferred_cron_event_params_v14_to_v19_ $version>] {
                     use super::*;
                     type T = fil_actor_miner_state::[<v $version>]::DeferredCronEventParams;
                     #[test]
@@ -4463,7 +4463,7 @@ impl_miner_prove_commit_sector_params!(8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,
 impl_miner_extend_sector_expiration_params_v9_onwards!(9, 10, 11, 12, 13, 14, 15, 16);
 impl_miner_confirm_sector_proofs_param_v8_to_v13!(fvm_shared2: 8, 9);
 impl_miner_confirm_sector_proofs_param_v8_to_v13!(fvm_shared3: 10, 11,12, 13);
-impl_miner_deferred_cron_event_params_v14_onwards!(14, 15, 16, 17, 18, 19);
+impl_miner_deferred_cron_event_params_v14_to_v19!(14, 15, 16, 17, 18, 19);
 impl_miner_deferred_cron_event_params_v20_onwards!(20);
 impl_miner_deferred_cron_event_params_v8_to_v13!(fvm_shared2: 8, 9);
 impl_miner_deferred_cron_event_params_v8_to_v13!(fvm_shared3: 10, 11, 12, 13);
