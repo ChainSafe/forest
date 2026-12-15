@@ -32,8 +32,15 @@ pub fn from_slice_with_fallback<'a, T: serde::de::Deserialize<'a>>(
     from_slice_with_fallback_opts(bytes, true)
 }
 
+/// Same as [`from_slice_with_fallback`], but bytes after the value are ignored.
+pub fn from_slice_with_fallback_relaxed<'a, T: serde::de::Deserialize<'a>>(
+    bytes: &'a [u8],
+) -> anyhow::Result<T> {
+    from_slice_with_fallback_opts(bytes, false)
+}
+
 // This method performs trailing bytes check when strict params is true
-pub fn from_slice_with_fallback_opts<'a, T: serde::de::Deserialize<'a>>(
+fn from_slice_with_fallback_opts<'a, T: serde::de::Deserialize<'a>>(
     bytes: &'a [u8],
     strict: bool,
 ) -> anyhow::Result<T> {
@@ -356,9 +363,8 @@ mod tests {
             let padded = [encoded.as_slice(), &[0x00]].concat();
 
             assert!(from_slice_with_fallback::<Ipld>(&padded).is_err());
-            assert!(from_slice_with_fallback_opts::<Ipld>(&padded, true).is_err());
             assert_eq!(
-                from_slice_with_fallback_opts::<Ipld>(&padded, false).unwrap(),
+                from_slice_with_fallback_relaxed::<Ipld>(&padded).unwrap(),
                 expected
             );
         }

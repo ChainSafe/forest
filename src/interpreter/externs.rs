@@ -22,7 +22,7 @@ use crate::shim::{
     state_tree::StateTree,
     version::NetworkVersion,
 };
-use crate::utils::encoding::from_slice_with_fallback_opts;
+use crate::utils::encoding::from_slice_with_fallback_relaxed;
 use anyhow::bail;
 use fvm_ipld_blockstore::tracking::{BSStats, TrackingBlockstore};
 
@@ -155,8 +155,8 @@ impl ForestExterns {
         };
 
         // Decode the `CachingBlockHeader` and ignoring any remaining trailing bytes
-        let bh_1 = from_slice_with_fallback_opts::<CachingBlockHeader>(h1, false)?;
-        let bh_2 = from_slice_with_fallback_opts::<CachingBlockHeader>(h2, false)?;
+        let bh_1 = from_slice_with_fallback_relaxed::<CachingBlockHeader>(h1)?;
+        let bh_2 = from_slice_with_fallback_relaxed::<CachingBlockHeader>(h2)?;
 
         if bh_1.cid() == bh_2.cid() {
             bail!("no consensus fault: submitted blocks are the same");
@@ -203,7 +203,7 @@ impl ForestExterns {
         // Specifically, since A is of lower height, it must be that B was mined
         // omitting A from its tipset
         if !extra.is_empty() {
-            let bh_3 = from_slice_with_fallback_opts::<CachingBlockHeader>(extra, false)?;
+            let bh_3 = from_slice_with_fallback_relaxed::<CachingBlockHeader>(extra)?;
             if bh_1.parents == bh_3.parents
                 && bh_1.epoch == bh_3.epoch
                 && bh_2.parents.contains(*bh_3.cid())
