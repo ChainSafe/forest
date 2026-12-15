@@ -3644,11 +3644,10 @@ impl RpcMethod<0> for StateActorInfo {
         let state_tree = StateTree::new_from_tipset(ctx.db(), &ts)?;
         let bundle = state_tree.get_actor_bundle_metadata()?;
         let system_state: system::State = state_tree.get_actor_state()?;
-        let actors = system_state
-            .builtin_actors_cid()
-            .context("the system actor has no builtin actors list from actors v20")?;
-
-        let current_manifest = BuiltinActorManifest::load_v1_actor_list(ctx.db(), actors)?;
+        let current_manifest = match system_state.builtin_actors_cid() {
+            Some(actors) => BuiltinActorManifest::load_v1_actor_list(ctx.db(), actors)?,
+            None => BuiltinActorManifest::load_from_state_root(ctx.db(), ts.parent_state())?,
+        };
 
         // Sanity check: the command would normally be used only for diagnostics, so we want to be
         // sure the data is consistent.

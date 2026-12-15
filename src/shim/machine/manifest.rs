@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use crate::{
     networks::{ACTOR_BUNDLES_METADATA, ActorBundleMetadata},
     prelude::*,
+    shim::fvm_shared_latest::state::{ActorTypes, StateRoot, StateTreeVersion},
     utils::db::CborStoreExt as _,
 };
 use anyhow::ensure;
@@ -129,6 +130,21 @@ impl BuiltinActorManifest {
         );
         Self::load_v1_actor_list(b, &actor_list_cid)
     }
+
+    /// Loads the manifest that a version 6 state root links to through its [`ActorTypes`].
+    ///
+    /// # Errors
+    /// Fails when the state tree is not version 6, and when a block is missing from `blockstore`.
+    pub fn load_from_state_root(b: &impl Blockstore, state_root: &Cid) -> anyhow::Result<Self> {
+        let StateRoot { version, info, .. } = b.get_cbor_required(state_root)?;
+        ensure!(
+            version == StateTreeVersion::V6,
+            "state tree version {version:?} has no actor types"
+        );
+        let actor_types: ActorTypes = b.get_cbor_required(&info)?;
+        Self::load_manifest(b, &actor_types.manifest)
+    }
+
     pub fn load_v1_actor_list(b: &impl Blockstore, actor_list_cid: &Cid) -> anyhow::Result<Self> {
         let mut actor_list = b.get_cbor_required::<Vec<(String, Cid)>>(actor_list_cid)?;
         actor_list.sort();
@@ -265,6 +281,8 @@ pub(crate) use static_assert_contains_matching;
 
 #[cfg(test)]
 mod test {
+    use crate::db::MemoryDB;
+    use crate::shim::fvm_latest::state_tree::StateTree as FvmStateTree;
     use crate::utils::rand::random_cid;
 
     use super::*;
@@ -320,5 +338,55 @@ mod test {
             let manifest = &metadata.manifest;
             assert_eq!(metadata, manifest.metadata().unwrap());
         }
+    }
+
+    #[test]
+    fn test_load_from_state_root_v6() {
+        let db = MemoryDB::default();
+        let fvm_required_actors = [
+            "system",
+            "init",
+            "account",
+            "placeholder",
+            "eam",
+            "ethaccount",
+        ];
+        let codes = fvm_required_actors.map(|name| (name.to_string(), random_cid()));
+        let actor_list = db.put_cbor_default(&codes.to_vec()).unwrap();
+        let manifest = db.put_cbor_default(&(1u32, actor_list)).unwrap();
+        // From actors v20: the state root links the manifest.
+        let state_root = FvmStateTree::new_v6(
+            &db,
+            &ActorTypes {
+                actors_version: 20,
+                manifest,
+            },
+        )
+        .unwrap()
+        .flush()
+        .unwrap();
+
+        let loaded = BuiltinActorManifest::load_from_state_root(&db, &state_root).unwrap();
+
+        assert_eq!(loaded.source_cid(), actor_list);
+        let loaded_codes: BTreeMap<_, _> = loaded
+            .builtin_actors()
+            .map(|(actor, code)| (actor.name().to_string(), code))
+            .collect();
+        assert_eq!(loaded_codes, BTreeMap::from(codes));
+    }
+
+    #[test]
+    fn test_load_from_state_root_v5() {
+        let db = MemoryDB::default();
+        // Up to actors v19: the system actor holds the actor list, the state root links none.
+        let state_root = FvmStateTree::new(&db, StateTreeVersion::V5)
+            .unwrap()
+            .flush()
+            .unwrap();
+
+        let err = BuiltinActorManifest::load_from_state_root(&db, &state_root).unwrap_err();
+
+        assert_eq!(err.to_string(), "state tree version V5 has no actor types");
     }
 }
