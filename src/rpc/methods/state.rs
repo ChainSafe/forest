@@ -3644,6 +3644,7 @@ impl RpcMethod<0> for StateActorInfo {
         let state_tree = StateTree::new_from_tipset(ctx.db(), &ts)?;
         let bundle = state_tree.get_actor_bundle_metadata()?;
         let system_state: system::State = state_tree.get_actor_state()?;
+        // From actors v20 the system state is empty and the manifest hangs off the state root (FIP-0123).
         let current_manifest = match system_state.builtin_actors_cid() {
             Some(actors) => BuiltinActorManifest::load_v1_actor_list(ctx.db(), actors)?,
             None => BuiltinActorManifest::load_from_state_root(ctx.db(), ts.parent_state())?,
