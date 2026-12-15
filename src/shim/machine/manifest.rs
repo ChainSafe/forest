@@ -353,7 +353,10 @@ mod test {
         ];
         let codes = fvm_required_actors.map(|name| (name.to_string(), random_cid()));
         let actor_list = db.put_cbor_default(&codes.to_vec()).unwrap();
-        let manifest = db.put_cbor_default(&(1u32, actor_list)).unwrap();
+        let manifest_version = 1u32;
+        let manifest = db
+            .put_cbor_default(&(manifest_version, actor_list))
+            .unwrap();
         // From actors v20: the state root links the manifest.
         let state_root = FvmStateTree::new_v6(
             &db,
@@ -377,7 +380,7 @@ mod test {
     }
 
     #[test]
-    fn test_load_from_state_root_v5() {
+    fn test_load_from_state_root_rejects_v5() {
         let db = MemoryDB::default();
         // Up to actors v19: the system actor holds the actor list, the state root links none.
         let state_root = FvmStateTree::new(&db, StateTreeVersion::V5)
