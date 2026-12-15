@@ -15,7 +15,7 @@ use crate::eth::EthChainId;
 use crate::interpreter::{MessageCallbackCtx, VMTrace};
 use crate::libp2p::NetworkMessage;
 use crate::lotus_json::{LotusJson, lotus_json_with_self};
-use crate::networks::ChainConfig;
+use crate::networks::{ACTOR_BUNDLES_METADATA, ChainConfig};
 use crate::prelude::*;
 use crate::rpc::eth::types::CallSource;
 use crate::rpc::registry::actors_reg::load_and_serialize_actor_state;
@@ -41,13 +41,14 @@ use crate::shim::machine::BuiltinActorManifest;
 use crate::shim::message::{Message, MethodNum};
 pub use crate::shim::sector::StoragePower;
 use crate::shim::sector::{SectorNumber, SectorSize};
-use crate::shim::state_tree::{ActorID, StateTree};
+use crate::shim::state_tree::{ActorID, ActorTypes, StateRoot, StateTree, StateTreeVersion};
 use crate::shim::{
     address::Address, clock::ChainEpoch, deal::DealID, econ::TokenAmount, executor::Receipt,
     state_tree::ActorState, version::NetworkVersion,
 };
 use crate::state_manager::{ExecutedTipset, NO_CALLBACK};
 use crate::state_manager::{MarketBalance, StateManager, utils::structured};
+use crate::utils::db::CborStoreExt as _;
 use crate::utils::db::car_stream::{CarBlock, CarWriter};
 use crate::{
     beacon::BeaconEntry,
@@ -3673,6 +3674,179 @@ impl RpcMethod<0> for StateActorInfo {
         };
 
         Ok(result)
+    }
+}
+
+/// Selects an explicit state root instead of a tipset's parent state.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, JsonSchema)]
+#[serde(rename_all = "PascalCase")]
+pub struct StateActorTypesOptions {
+    #[schemars(with = "LotusJson<Option<Cid>>")]
+    #[serde(
+        with = "crate::lotus_json",
+        skip_serializing_if = "Option::is_none",
+        default
+    )]
+    pub state_root: Option<Cid>,
+}
+lotus_json_with_self!(StateActorTypesOptions);
+
+impl StateActorTypesOptions {
+    /// Rejects a state root in a request that also selects a tipset.
+    fn ensure_no_state_root(&self) -> Result<(), ServerError> {
+        if self.state_root.is_some() {
+            return Err(ServerError::invalid_params(
+                "provide either a state root or a tipset, not both",
+                None,
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// The builtin actor bundle used by one state tree.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, JsonSchema)]
+#[serde(rename_all = "PascalCase")]
+#[schemars(rename = "ActorTypes")]
+pub struct ActorTypesOutput {
+    /// The format version of the state tree.
+    pub state_version: u64,
+    /// The major version of the builtin actors bundle.
+    pub actors_version: u64,
+    /// The block listing actor names and code CIDs.
+    #[schemars(with = "LotusJson<Cid>")]
+    #[serde(with = "crate::lotus_json")]
+    pub manifest_data: Cid,
+    /// The bundle manifest root, omitted when unknown for a historical state.
+    #[schemars(with = "LotusJson<Option<Cid>>")]
+    #[serde(
+        with = "crate::lotus_json",
+        skip_serializing_if = "Option::is_none",
+        default
+    )]
+    pub manifest: Option<Cid>,
+    /// Each builtin actor type name and its code CID in this state.
+    #[schemars(with = "LotusJson<HashMap<String, Cid>>")]
+    #[serde(with = "crate::lotus_json")]
+    pub codes: HashMap<String, Cid>,
+}
+lotus_json_with_self!(ActorTypesOutput);
+
+impl ActorTypesOutput {
+    /// Reads the bundle from the `ActorTypes` of a version 6 state root, and from the system
+    /// actor before it.
+    fn load<DB: Blockstore + ShallowClone>(db: &DB, state_root: &Cid) -> anyhow::Result<Self> {
+        let root: StateRoot = db
+            .get_cbor(state_root)
+            .with_context(|| format!("{state_root} is not a state root"))?
+            .with_context(|| format!("state root {state_root} not found"))?;
+        let state_tree = StateTree::new_from_root(db, state_root)?;
+        let state_version = StateTreeVersion::from(root.version);
+        let (actors_version, manifest_data, manifest) = if state_version == StateTreeVersion::V6 {
+            let actor_types: ActorTypes = db.get_cbor_required(&root.info)?;
+            let (_, manifest_data): (u32, Cid) = db.get_cbor_required(&actor_types.manifest)?;
+            (
+                actor_types.actors_version,
+                manifest_data,
+                Some(actor_types.manifest),
+            )
+        } else {
+            // RPC errors carry only the outermost message, so the cause is folded into it.
+            let system_state: system::State = state_tree
+                .get_actor_state()
+                .map_err(|e| anyhow::anyhow!("unsupported state {state_root}: {e:#}"))?;
+            let actor_list = *system_state
+                .builtin_actors_cid()
+                .context("the system actor has no builtin actors list")?;
+            // Release candidates can share a system actor code with the release.
+            let registered = ACTOR_BUNDLES_METADATA
+                .values()
+                .find(|bundle| bundle.manifest.source_cid() == actor_list);
+            let actors_version = match registered {
+                Some(bundle) => bundle,
+                None => state_tree.get_actor_bundle_metadata()?,
+            }
+            .actor_major_version()?;
+            (
+                actors_version,
+                actor_list,
+                registered.map(|bundle| bundle.bundle_cid),
+            )
+        };
+        let codes = db
+            .get_cbor_required::<Vec<(String, Cid)>>(&manifest_data)?
+            .into_iter()
+            .collect();
+        Ok(Self {
+            state_version: state_version as u64,
+            actors_version,
+            manifest_data,
+            manifest,
+            codes,
+        })
+    }
+}
+
+pub enum StateActorTypes {}
+
+impl RpcMethod<2> for StateActorTypes {
+    const NAME: &'static str = "Filecoin.StateActorTypes";
+    const PARAM_NAMES: [&'static str; 2] = ["options", "tipsetKey"];
+    const API_PATHS: BitFlags<ApiPaths> = make_bitflags!(ApiPaths::{ V1 });
+    const PERMISSION: Permission = Permission::Read;
+    const DESCRIPTION: &'static str = "Returns the builtin actor table for a state. With `StateRoot` set, the tipset key must be empty; otherwise the tipset selects its parent state, defaulting to the head.";
+
+    type Params = (Option<StateActorTypesOptions>, ApiTipsetKey);
+    type Ok = ActorTypesOutput;
+
+    async fn handle(
+        ctx: Ctx,
+        (options, ApiTipsetKey(tsk)): Self::Params,
+        _: &http::Extensions,
+    ) -> Result<Self::Ok, ServerError> {
+        let options = options.unwrap_or_default();
+        if tsk.is_some() {
+            options.ensure_no_state_root()?;
+        }
+        let state_root = match options.state_root {
+            Some(root) => root,
+            None => *ctx
+                .chain_store()
+                .load_required_tipset_or_heaviest(&tsk)?
+                .parent_state(),
+        };
+        Ok(ActorTypesOutput::load(ctx.db(), &state_root)?)
+    }
+}
+
+pub enum StateActorTypesV2 {}
+
+impl RpcMethod<2> for StateActorTypesV2 {
+    const NAME: &'static str = "Filecoin.StateActorTypes";
+    const PARAM_NAMES: [&'static str; 2] = ["options", "tipsetSelector"];
+    const API_PATHS: BitFlags<ApiPaths> = make_bitflags!(ApiPaths::{ V2 });
+    const PERMISSION: Permission = Permission::Read;
+    const DESCRIPTION: &'static str = "Returns the builtin actor table for the selected parent state. With `StateRoot` set, the selector must be empty and that root is read directly.";
+
+    type Params = (Option<StateActorTypesOptions>, TipsetSelector);
+    type Ok = ActorTypesOutput;
+
+    async fn handle(
+        ctx: Ctx,
+        (options, selector): Self::Params,
+        _: &http::Extensions,
+    ) -> Result<Self::Ok, ServerError> {
+        let options = options.unwrap_or_default();
+        if selector != TipsetSelector::default() {
+            options.ensure_no_state_root()?;
+        }
+        let state_root = match options.state_root {
+            Some(root) => root,
+            None => *ChainGetTipSetV2::get_tipset(&ctx, &selector)
+                .await?
+                .parent_state(),
+        };
+        Ok(ActorTypesOutput::load(ctx.db(), &state_root)?)
     }
 }
 
