@@ -8,6 +8,8 @@ use fvm_ipld_encoding::strict_bytes::{Deserialize, Serialize};
 use serde::{Deserializer, Serializer, de, ser};
 
 mod fallback_de_ipld_dagcbor;
+#[cfg(feature = "doctest-private")]
+pub use fallback_de_ipld_dagcbor::from_slice as fallback_from_slice;
 pub mod hex;
 
 /// Limit the number of bytes that are used for pre-allocating `Vec<Cid>`s. This follows what `serde` is
@@ -27,9 +29,24 @@ fn size_hint_cautious_cid(size_hint: usize) -> usize {
 pub fn from_slice_with_fallback<'a, T: serde::de::Deserialize<'a>>(
     bytes: &'a [u8],
 ) -> anyhow::Result<T> {
-    match serde_ipld_dagcbor::from_slice(bytes) {
+    from_slice_with_fallback_opts(bytes, true)
+}
+
+// This method performs trailing bytes check when strict params is true
+pub fn from_slice_with_fallback_opts<'a, T: serde::de::Deserialize<'a>>(
+    bytes: &'a [u8],
+    strict: bool,
+) -> anyhow::Result<T> {
+    let primary = if strict {
+        serde_ipld_dagcbor::from_slice(bytes)
+    } else {
+        serde::de::Deserialize::deserialize(&mut serde_ipld_dagcbor::de::Deserializer::from_slice(
+            bytes,
+        ))
+    };
+    match primary {
         Ok(v) => Ok(v),
-        Err(err) => fallback_de_ipld_dagcbor::from_slice(bytes).map_err(|fallback_err| {
+        Err(err) => fallback_de_ipld_dagcbor::from_slice(bytes, strict).map_err(|fallback_err| {
             anyhow::anyhow!(
                 "Fallback deserialization failed: {fallback_err}. Original error: {err}"
             )
@@ -326,6 +343,25 @@ mod tests {
             serde_json::to_string_pretty(&a).unwrap(),
             serde_json::to_string_pretty(&b).unwrap()
         );
+    }
+
+    #[test]
+    fn trailing_bytes_are_rejected_only_when_strict() {
+        let valid = to_vec(&Ipld::String("cthulhu".to_string())).unwrap();
+        // Invalid UTF-8, so this one is decoded by the fallback.
+        let invalid = [&valid[..valid.len() - 2], &[0xa0, 0xa1]].concat();
+
+        for encoded in [valid, invalid] {
+            let expected = from_slice_with_fallback::<Ipld>(&encoded).unwrap();
+            let padded = [encoded.as_slice(), &[0x00]].concat();
+
+            assert!(from_slice_with_fallback::<Ipld>(&padded).is_err());
+            assert!(from_slice_with_fallback_opts::<Ipld>(&padded, true).is_err());
+            assert_eq!(
+                from_slice_with_fallback_opts::<Ipld>(&padded, false).unwrap(),
+                expected
+            );
+        }
     }
 
     #[test]
