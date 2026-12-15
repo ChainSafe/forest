@@ -6,7 +6,9 @@ use crate::shim::message::MethodNum;
 use cid::Cid;
 use fil_actors_shared::actor_versions::ActorVersion;
 
-// Macro for version 8 and then version 20 onwards that doesn't have UniversalReceiverHook
+// `UniversalReceiverHook` let a multisig receive DataCap. Actors v8 predates it, and FIP-0121
+// removes it from v20:
+// <https://github.com/filecoin-project/FIPs/blob/master/FIPS/fip-0121.md#multisig-receiver-hook>
 macro_rules! register_multisig_without_receiver_hook {
     ($registry:expr, $code_cid:expr, $state_version:path) => {{
         use $state_version::{
