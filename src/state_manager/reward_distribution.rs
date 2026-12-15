@@ -7,9 +7,9 @@ use super::*;
 use crate::blocks::CachingBlockHeader;
 use crate::interpreter::{CalledAt, VMTrace};
 use crate::rpc::state::{BlockReward, ExecutionTrace, RewardAmounts};
+use crate::shim::actors::latest::reward::DENOM;
 use crate::shim::actors::reward::{RewardDistributionError, award_distribution};
 use anyhow::ensure;
-use fil_actor_reward_state::v19::DENOM;
 use num_traits::Zero as _;
 
 impl StateManager {

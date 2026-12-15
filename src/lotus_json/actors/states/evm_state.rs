@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::shim::actors::evm::{State, TombstoneState};
+use crate::shim::actors::latest;
 use ::cid::Cid;
 use pastey::paste;
 
@@ -220,7 +221,7 @@ impl HasLotusJson for State {
 
     // Always return the latest version when deserializing
     fn from_lotus_json(lotus_json: Self::LotusJson) -> Self {
-        let latest_state = fil_actor_evm_state::v20::State::from_lotus_json(lotus_json);
+        let latest_state = latest::evm::State::from_lotus_json(lotus_json);
         State::default_latest_version(
             latest_state.bytecode,
             latest_state.bytecode_hash.into(),
