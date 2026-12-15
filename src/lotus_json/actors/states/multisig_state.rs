@@ -84,7 +84,9 @@ impl HasLotusJson for State {
             };
         }
 
-        convert_multisig_state!(V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19)
+        convert_multisig_state!(
+            V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20
+        )
     }
 
     // Always return the latest version when deserializing

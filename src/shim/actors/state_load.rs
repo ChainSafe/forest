@@ -69,42 +69,43 @@ macro_rules! actor_state_load_impl {
 
 actor_state_load_impl!(
     Account, 8, V8, 9, V9, 10, V10, 11, V11, 12, V12, 13, V13, 14, V14, 15, V15, 16, V16, 17, V17,
-    18, V18, 19, V19
+    18, V18, 19, V19, 20, V20
 );
 actor_state_load_impl!(
     Cron, 8, V8, 9, V9, 10, V10, 11, V11, 12, V12, 13, V13, 14, V14, 15, V15, 16, V16, 17, V17, 18,
-    V18, 19, V19
+    V18, 19, V19, 20, V20
 );
 actor_state_load_impl!(
     DataCap, 9, V9, 10, V10, 11, V11, 12, V12, 13, V13, 14, V14, 15, V15, 16, V16, 17, V17, 18,
     V18, 19, V19
 );
 actor_state_load_impl!(
-    EVM, 10, V10, 11, V11, 12, V12, 13, V13, 14, V14, 15, V15, 16, V16, 17, V17, 18, V18, 19, V19
+    EVM, 10, V10, 11, V11, 12, V12, 13, V13, 14, V14, 15, V15, 16, V16, 17, V17, 18, V18, 19, V19,
+    20, V20
 );
 actor_state_load_impl!(
     Init, 0, V0, 8, V8, 9, V9, 10, V10, 11, V11, 12, V12, 13, V13, 14, V14, 15, V15, 16, V16, 17,
-    V17, 18, V18, 19, V19
+    V17, 18, V18, 19, V19, 20, V20
 );
 actor_state_load_impl!(
     Market, 8, V8, 9, V9, 10, V10, 11, V11, 12, V12, 13, V13, 14, V14, 15, V15, 16, V16, 17, V17,
-    18, V18, 19, V19
+    18, V18, 19, V19, 20, V20
 );
 actor_state_load_impl!(
     Miner, 8, V8, 9, V9, 10, V10, 11, V11, 12, V12, 13, V13, 14, V14, 15, V15, 16, V16, 17, V17,
-    18, V18, 19, V19
+    18, V18, 19, V19, 20, V20
 );
 actor_state_load_impl!(
     Multisig, 8, V8, 9, V9, 10, V10, 11, V11, 12, V12, 13, V13, 14, V14, 15, V15, 16, V16, 17, V17,
-    18, V18, 19, V19
+    18, V18, 19, V19, 20, V20
 );
 actor_state_load_impl!(
     Power, 8, V8, 9, V9, 10, V10, 11, V11, 12, V12, 13, V13, 14, V14, 15, V15, 16, V16, 17, V17,
-    18, V18, 19, V19
+    18, V18, 19, V19, 20, V20
 );
 actor_state_load_impl!(
     System, 8, V8, 9, V9, 10, V10, 11, V11, 12, V12, 13, V13, 14, V14, 15, V15, 16, V16, 17, V17,
-    18, V18, 19, V19
+    18, V18, 19, V19, 20, V20
 );
 actor_state_load_impl!(
     Verifreg, 8, V8, 9, V9, 10, V10, 11, V11, 12, V12, 13, V13, 14, V14, 15, V15, 16, V16, 17, V17,
@@ -112,7 +113,7 @@ actor_state_load_impl!(
 );
 actor_state_load_impl!(
     Reward, 8, V8, 9, V9, 10, V10, 11, V11, 12, V12, 13, V13, 14, V14, 15, V15, 16, V16, 17, V17,
-    18, V18, 19, V19
+    18, V18, 19, V19, 20, V20
 );
 actor_state_load_impl!(
     Paymentchannel,
@@ -137,5 +138,7 @@ actor_state_load_impl!(
     18,
     V18,
     19,
-    V19
+    V19,
+    20,
+    V20
 );

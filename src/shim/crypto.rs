@@ -1,5 +1,6 @@
 // Copyright 2019-2026 ChainSafe Systems
 // SPDX-License-Identifier: Apache-2.0, MIT
+pub use super::actors::latest::shared::runtime::DomainSeparationTag;
 pub use super::fvm_shared_latest::{
     self, IPLD_RAW, commcid::Commitment, crypto::signature::SECP_SIG_LEN,
 };
@@ -8,7 +9,6 @@ use crate::eth::{EthChainId, EthTx};
 use crate::message::{MessageRead as _, SignedMessage};
 use anyhow::{Context, ensure};
 use cid::Cid;
-pub use fil_actors_shared::v19::runtime::DomainSeparationTag;
 use fvm_ipld_encoding::{
     de,
     repr::{Deserialize_repr, Serialize_repr},
