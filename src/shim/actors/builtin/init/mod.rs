@@ -31,6 +31,7 @@ pub enum State {
     V17(fil_actor_init_state::v17::State),
     V18(fil_actor_init_state::v18::State),
     V19(fil_actor_init_state::v19::State),
+    V20(fil_actor_init_state::v20::State),
 }
 
 impl State {
@@ -39,7 +40,7 @@ impl State {
         next_id: u64,
         network_name: String,
     ) -> Self {
-        State::V19(fil_actor_init_state::v19::State {
+        State::V20(fil_actor_init_state::v20::State {
             address_map,
             next_id,
             network_name,
