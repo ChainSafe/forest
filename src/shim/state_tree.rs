@@ -386,6 +386,19 @@ where
         }
     }
 
+    /// Deletes the actor at `addr`, if it exists.
+    pub fn delete_actor(&mut self, addr: &Address) -> anyhow::Result<()> {
+        match self {
+            StateTree::FvmV4(st) => {
+                if let Some(id) = st.lookup_id(addr)? {
+                    st.delete_actor(id);
+                }
+                Ok(())
+            }
+            _ => bail!("StateTree::delete_actor not supported before FVM4 state trees"),
+        }
+    }
+
     /// Returns the delegated (f4) address of actor `id`, if it exists and has one.
     pub fn get_delegated_address(&self, id: ActorID) -> anyhow::Result<Option<Address>> {
         Ok(self
