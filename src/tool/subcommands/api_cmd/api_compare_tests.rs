@@ -1557,7 +1557,7 @@ fn eth_tests(server_mode: ServerMode) -> anyhow::Result<Vec<RpcTest>> {
         for (to, data) in cases {
             let msg = EthCallMessage {
                 to,
-                data: data.clone(),
+                data,
                 ..EthCallMessage::default()
             };
 
@@ -1667,7 +1667,7 @@ fn eth_call_api_err_tests(epoch: ChainEpoch) -> Vec<RpcTest> {
         };
 
         let eth_call_request =
-            EthCall::request((msg.clone(), BlockNumberOrHash::from_block_number(epoch))).unwrap();
+            EthCall::request((msg, BlockNumberOrHash::from_block_number(epoch))).unwrap();
         tests.extend([
             RpcTest::identity(eth_call_request.clone().with_api_path(ApiPaths::V1))
                 .policy_on_rejected(PolicyOnRejected::PassWithIdenticalError),

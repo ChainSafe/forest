@@ -18,13 +18,13 @@ use crate::dev::subcommands::tests_cmd::helpers::{FOREST_TEST_PRELOADED_ADDRESS,
 use crate::networks::ChainConfig;
 use crate::rpc::prelude::*;
 use crate::rpc::types::MessageLookup;
+use crate::shim::actors::latest::miner::{ChangeWorkerAddressParams, Method};
 use crate::shim::address::Address;
 use crate::shim::clock::ChainEpoch;
 use crate::shim::crypto::SignatureType;
 use crate::shim::econ::TokenAmount;
 use crate::shim::message::Message;
 use anyhow::{Context as _, ensure};
-use fil_actor_miner_state::v19::{ChangeWorkerAddressParams, Method};
 use fvm_ipld_encoding::RawBytes;
 use libtest_mimic::Trial;
 use std::str::FromStr as _;

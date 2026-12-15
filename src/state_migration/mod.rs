@@ -33,6 +33,8 @@ mod nv26fix;
 mod nv27;
 mod nv28;
 mod nv29;
+#[allow(unused)] // not registered in `get_migrations` until the NV30 bundle exists
+mod nv30;
 mod type_migrations;
 
 type RunMigration<DB> = fn(&ChainConfig, &DB, &Cid, ChainEpoch) -> anyhow::Result<Cid>;

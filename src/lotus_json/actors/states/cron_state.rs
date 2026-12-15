@@ -18,6 +18,7 @@ impl HasLotusJson for State {
 
     #[cfg(test)]
     fn snapshots() -> Vec<(serde_json::Value, Self)> {
+        use crate::shim::actors::latest;
         use crate::shim::address::Address;
         vec![(
             json!({
@@ -33,11 +34,11 @@ impl HasLotusJson for State {
                 ]
             }),
             State::default_latest_version(vec![
-                fil_actor_cron_state::v19::Entry {
+                latest::cron::Entry {
                     receiver: Address::new_id(1).into(),
                     method_num: 2,
                 },
-                fil_actor_cron_state::v19::Entry {
+                latest::cron::Entry {
                     receiver: Address::new_id(2).into(),
                     method_num: 3,
                 },
@@ -58,7 +59,9 @@ impl HasLotusJson for State {
             };
         }
 
-        convert_cron_state!(V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19)
+        convert_cron_state!(
+            V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20
+        )
     }
 
     // Always return the latest version when deserializing

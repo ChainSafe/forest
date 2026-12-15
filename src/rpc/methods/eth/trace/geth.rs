@@ -39,7 +39,7 @@ pub const GETH_TRACE_REVERT_ERROR: &str = "execution reverted";
 /// the Parity-style [`EthTrace`](super::types::EthTrace) into a nested [`GethCallFrame`].
 pub fn build_geth_call_frame(
     env: &mut Environment,
-    trace: ExecutionTrace,
+    trace: &ExecutionTrace,
     tracer_cfg: &CallTracerConfig,
 ) -> anyhow::Result<Option<GethCallFrame>> {
     build_geth_frame_recursive(env, trace, tracer_cfg, true)
@@ -47,7 +47,7 @@ pub fn build_geth_call_frame(
 
 fn build_geth_frame_recursive(
     env: &mut Environment,
-    trace: ExecutionTrace,
+    trace: &ExecutionTrace,
     tracer_cfg: &CallTracerConfig,
     is_root: bool,
 ) -> anyhow::Result<Option<GethCallFrame>> {
@@ -90,7 +90,7 @@ fn build_geth_frame_recursive(
         };
 
         let mut subcalls = Vec::new();
-        for subcall in recurse_trace.subcalls {
+        for subcall in &recurse_trace.subcalls {
             if let Some(f) = build_geth_frame_recursive(&mut sub_env, subcall, tracer_cfg, false)? {
                 subcalls.push(f);
             }

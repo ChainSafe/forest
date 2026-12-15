@@ -248,6 +248,19 @@ If you are a first-time contributor to the project, you will need to sign the
 Contributor License Agreement, which will be prompted when you open your pull
 request.
 
+#### Optionally label your changes
+
+We have some labels that will apply an extended set of tests to the pull requests
+they are assigned to. If your PR includes changes to the following, a maintainer
+will assign the respective label.
+
+- `RPC` for changes to the RPC system (e.g. code in `src/rpc`)
+- `Miner` for changes to the miner
+- `Snapshot` for changes that involve snapshot parity
+- `Release` for release pull requests that should run all the extended tests. Note
+  that wallet tests run only for pull requests from this repository, as forks lack
+  the required `CALIBNET_WALLET` secret.
+
 ### 🌲 Enjoy contributing
 
 Congratulations! You have successfully contributed to Forest. 🎉 We are

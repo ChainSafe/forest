@@ -122,5 +122,8 @@ pub(crate) fn register_actor_methods(
         ActorVersion::V19 => {
             register_reward_version_19_onwards!(registry, cid, fil_actor_reward_state::v19)
         }
+        ActorVersion::V20 => {
+            register_reward_version_19_onwards!(registry, cid, fil_actor_reward_state::v20)
+        }
     }
 }
