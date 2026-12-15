@@ -89,7 +89,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "df3ca8d1551af9c10613a1d38022524dc2ea76206f87b36e9d273bbe8e3e8d05"
 dependencies = [
  "cfg-if",
- "getrandom 0.3.4",
  "getrandom 0.4.3",
  "once_cell",
  "serde",
@@ -1332,7 +1331,7 @@ version = "3.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "faf9468729b8cbcea668e36183cb69d317348c2e08e994829fb56ebfdfbaac34"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1405,7 +1404,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e8599749b6667e2f0c910c1d0dff6901163ff698a52d5a39720f61b5be4b20d3"
 dependencies = [
  "futures-core",
- "prost 0.14.4",
+ "prost 0.14.6",
  "prost-types 0.14.4",
  "tonic",
  "tonic-prost",
@@ -1426,7 +1425,7 @@ dependencies = [
  "humantime",
  "hyper-util",
  "parking_lot",
- "prost 0.14.4",
+ "prost 0.14.6",
  "prost-types 0.14.4",
  "serde",
  "serde_json",
@@ -2070,7 +2069,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c54e03a951783e8b327515db3f2a2fd0e3bed362a96b066f341ce66ed49b4ead"
 dependencies = [
  "data-encoding",
- "syn 1.0.109",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -2449,9 +2448,9 @@ dependencies = [
 
 [[package]]
 name = "ecdsa"
-version = "0.17.0"
+version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c0681a4fc24c767085329728d8dfba959af91228aa4610cca4f8ce317ba46ae0"
+checksum = "b31635845eb6b8be1cc614f7362b617641f5cac177e88da15cc759461c832d53"
 dependencies = [
  "der 0.8.3",
  "digest 0.11.3",
@@ -2601,7 +2600,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2825,7 +2824,7 @@ dependencies = [
  "fvm_ipld_encoding",
  "fvm_shared 2.13.0",
  "fvm_shared 3.15.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "num-derive 0.5.1",
  "num-traits",
  "serde",
@@ -2840,7 +2839,7 @@ dependencies = [
  "fvm_ipld_encoding",
  "fvm_shared 2.13.0",
  "fvm_shared 3.15.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "num-derive 0.5.1",
  "num-traits",
  "serde",
@@ -2859,7 +2858,7 @@ dependencies = [
  "fvm_ipld_encoding",
  "fvm_shared 2.13.0",
  "fvm_shared 3.15.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "lazy_static",
  "num-derive 0.5.1",
  "num-traits",
@@ -2875,7 +2874,7 @@ dependencies = [
  "fil_actor_evm_state",
  "fvm_ipld_encoding",
  "fvm_shared 3.15.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "num-derive 0.5.1",
  "num-traits",
  "serde",
@@ -2889,7 +2888,7 @@ checksum = "7c49e252feff4953fa86d39ddeb4fed3bf3aebcaaa92337da4f795aad4a09f82"
 dependencies = [
  "fvm_ipld_encoding",
  "fvm_shared 3.15.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "num-derive 0.5.1",
  "num-traits",
  "serde",
@@ -2906,7 +2905,7 @@ dependencies = [
  "frc42_dispatch",
  "fvm_ipld_encoding",
  "fvm_shared 3.15.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "hex",
  "hex-literal",
  "num-derive 0.5.1",
@@ -2929,7 +2928,7 @@ dependencies = [
  "fvm_ipld_hamt",
  "fvm_shared 2.13.0",
  "fvm_shared 3.15.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "num-derive 0.5.1",
  "num-traits",
  "serde",
@@ -2952,7 +2951,7 @@ dependencies = [
  "fvm_ipld_hamt",
  "fvm_shared 2.13.0",
  "fvm_shared 3.15.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "ipld-core",
  "lazy_static",
  "multihash-codetable",
@@ -2981,7 +2980,7 @@ dependencies = [
  "fvm_ipld_hamt",
  "fvm_shared 2.13.0",
  "fvm_shared 3.15.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "itertools 0.15.0",
  "lazy_static",
  "multihash-codetable",
@@ -3008,7 +3007,7 @@ dependencies = [
  "fvm_ipld_hamt",
  "fvm_shared 2.13.0",
  "fvm_shared 3.15.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "indexmap 2.14.2",
  "integer-encoding",
  "num-derive 0.5.1",
@@ -3028,7 +3027,7 @@ dependencies = [
  "fvm_ipld_encoding",
  "fvm_shared 2.13.0",
  "fvm_shared 3.15.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "num-derive 0.5.1",
  "num-traits",
  "serde",
@@ -3049,7 +3048,7 @@ dependencies = [
  "fvm_ipld_hamt",
  "fvm_shared 2.13.0",
  "fvm_shared 3.15.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "integer-encoding",
  "lazy_static",
  "num-derive 0.5.1",
@@ -3071,7 +3070,7 @@ dependencies = [
  "fvm_ipld_encoding",
  "fvm_shared 2.13.0",
  "fvm_shared 3.15.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "lazy_static",
  "log",
  "multihash-codetable",
@@ -3092,7 +3091,7 @@ dependencies = [
  "fvm_ipld_blockstore",
  "fvm_ipld_encoding",
  "fvm_shared 2.13.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "multihash-codetable",
  "num-derive 0.5.1",
  "num-traits",
@@ -3113,7 +3112,7 @@ dependencies = [
  "fvm_ipld_encoding",
  "fvm_shared 2.13.0",
  "fvm_shared 3.15.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "log",
  "num-derive 0.5.1",
  "num-traits",
@@ -3137,7 +3136,7 @@ dependencies = [
  "fvm_ipld_hamt",
  "fvm_shared 2.13.0",
  "fvm_shared 3.15.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "integer-encoding",
  "itertools 0.15.0",
  "lazy_static",
@@ -3327,7 +3326,7 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "forest-filecoin"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "ahash",
  "all_asserts",
@@ -3399,14 +3398,14 @@ dependencies = [
  "futures",
  "fvm 2.13.0",
  "fvm 3.15.0",
- "fvm 4.9.0",
+ "fvm 4.10.0",
  "fvm_actor_utils",
  "fvm_ipld_blockstore",
  "fvm_ipld_encoding",
  "fvm_ipld_kamt",
  "fvm_shared 2.13.0",
  "fvm_shared 3.15.0",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "get-size2",
  "gethostname",
  "git-version",
@@ -3462,7 +3461,7 @@ dependencies = [
  "pretty_assertions",
  "prometheus-client 0.23.1",
  "prometheus-client 0.25.2",
- "prost 0.14.4",
+ "prost 0.14.6",
  "prost-codec",
  "puruspe",
  "quick_cache",
@@ -3585,7 +3584,7 @@ dependencies = [
  "frc42_macros",
  "fvm_ipld_encoding",
  "fvm_sdk",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "thiserror 2.0.21",
 ]
 
@@ -3596,7 +3595,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7ebc49661d3aed2d87d82b1709f2d976a5e2c80530ad7c15cfddbdb121bb7eec"
 dependencies = [
  "fvm_sdk",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "thiserror 2.0.21",
 ]
 
@@ -3625,7 +3624,7 @@ dependencies = [
  "fvm_ipld_encoding",
  "fvm_ipld_hamt",
  "fvm_sdk",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "integer-encoding",
  "multihash-codetable",
  "num-traits",
@@ -3867,9 +3866,9 @@ dependencies = [
 
 [[package]]
 name = "fvm"
-version = "4.9.0"
+version = "4.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9e463a3d43625aef0cb3000f8bae740d8307ea5a0e1da377edc251fcfe51f801"
+checksum = "6bfa6e3944bad950acc36562e870349d9425a5097466f3b20102ab6b06eab16b"
 dependencies = [
  "ambassador 0.4.2",
  "anyhow",
@@ -3881,7 +3880,7 @@ dependencies = [
  "fvm_ipld_blockstore",
  "fvm_ipld_encoding",
  "fvm_ipld_hamt",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "lazy_static",
  "log",
  "minstant",
@@ -3932,7 +3931,7 @@ dependencies = [
  "fvm_ipld_blockstore",
  "fvm_ipld_encoding",
  "fvm_sdk",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "multihash-codetable",
  "num-traits",
  "serde",
@@ -4035,13 +4034,13 @@ dependencies = [
 
 [[package]]
 name = "fvm_sdk"
-version = "4.9.0"
+version = "4.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fb9ee86f97721a6969351a4ccf495e701f85818b2564be232b73885717704652"
+checksum = "fb04c83ca76b30a9358c0fb8fcfe508a709a80fa5d7da5534897c17a96c96c11"
 dependencies = [
  "cid",
  "fvm_ipld_encoding",
- "fvm_shared 4.9.0",
+ "fvm_shared 4.10.0",
  "lazy_static",
  "log",
  "num-traits",
@@ -4106,9 +4105,9 @@ dependencies = [
 
 [[package]]
 name = "fvm_shared"
-version = "4.9.0"
+version = "4.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "79872c054d06393311b95c166b04ac543eb5726947b3d0c9b57cea0bb0e10e25"
+checksum = "e8736e3769116e71755a8cceb8e0633c266d936003fb22825036ab41dd699675"
 dependencies = [
  "anyhow",
  "arbitrary",
@@ -5162,7 +5161,7 @@ checksum = "3640c1c38b8e4e43584d8df18be5fc6b0aa314ce6ebf51b53313d4306cca8e46"
 dependencies = [
  "hermit-abi",
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5562,7 +5561,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "93f50113171a713f4a4231ef82eb26703607139b35dcb56241f0ceab2ae1f7d8"
 dependencies = [
  "cpubits",
- "ecdsa 0.17.0",
+ "ecdsa 0.17.1",
  "elliptic-curve 0.14.3",
  "primeorder",
  "sha2 0.11.0",
@@ -5755,7 +5754,7 @@ dependencies = [
  "libp2p-identity",
  "libp2p-request-response",
  "libp2p-swarm",
- "prost 0.14.4",
+ "prost 0.14.6",
  "prost-codec",
  "rand 0.10.2",
  "rand_core 0.10.1",
@@ -5791,7 +5790,7 @@ dependencies = [
  "multistream-select",
  "parking_lot",
  "pin-project",
- "prost 0.14.4",
+ "prost 0.14.6",
  "rand 0.10.2",
  "rw-stream-sink",
  "thiserror 2.0.21",
@@ -5837,7 +5836,7 @@ dependencies = [
  "libp2p-identity",
  "libp2p-swarm",
  "prometheus-client 0.25.2",
- "prost 0.14.4",
+ "prost 0.14.6",
  "prost-codec",
  "rand 0.10.2",
  "regex",
@@ -5861,7 +5860,7 @@ dependencies = [
  "libp2p-core",
  "libp2p-identity",
  "libp2p-swarm",
- "prost 0.14.4",
+ "prost 0.14.6",
  "prost-codec",
  "smallvec",
  "thiserror 2.0.21",
@@ -5881,7 +5880,7 @@ dependencies = [
  "k256 0.14.0",
  "multihash",
  "p256",
- "prost 0.14.4",
+ "prost 0.14.6",
  "rand 0.10.2",
  "ring",
  "serde",
@@ -5907,7 +5906,7 @@ dependencies = [
  "libp2p-core",
  "libp2p-identity",
  "libp2p-swarm",
- "prost 0.14.4",
+ "prost 0.14.6",
  "prost-codec",
  "rand 0.10.2",
  "serde",
@@ -5971,7 +5970,7 @@ dependencies = [
  "libp2p-identity",
  "multiaddr",
  "multihash",
- "prost 0.14.4",
+ "prost 0.14.6",
  "rand 0.10.2",
  "snow",
  "static_assertions",
@@ -6008,7 +6007,7 @@ dependencies = [
  "futures",
  "libp2p-core",
  "libp2p-identity",
- "prost 0.14.4",
+ "prost 0.14.6",
  "prost-codec",
  "tracing",
 ]
@@ -6954,7 +6953,7 @@ version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2c9239b2dbc807adbbe147e8cf72ea7450c3a0aabe62cb8e75ff4ec22e1f72a"
 dependencies = [
- "ecdsa 0.17.0",
+ "ecdsa 0.17.1",
  "elliptic-curve 0.14.3",
  "primefield",
  "primeorder",
@@ -7275,9 +7274,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.18"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pkcs8"
@@ -7663,12 +7662,12 @@ dependencies = [
 
 [[package]]
 name = "prost"
-version = "0.14.4"
+version = "0.14.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "528ac67416ff8646872a3c02cad9cc4ee5dc9f9540c9b10771855c95cb2e5ae1"
+checksum = "3ef0b569d1d907ab3a28596aee62cf1f61dacb0529a4bedcd8e7460e2d5228b4"
 dependencies = [
  "bytes",
- "prost-derive 0.14.4",
+ "prost-derive 0.14.6",
 ]
 
 [[package]]
@@ -7679,7 +7678,7 @@ checksum = "f1da63327bb7a8c30a2227df7f43379d0a4731a2eb517b0f61416da6c2a3c739"
 dependencies = [
  "asynchronous-codec",
  "bytes",
- "prost 0.14.4",
+ "prost 0.14.6",
  "thiserror 2.0.21",
  "unsigned-varint",
 ]
@@ -7699,12 +7698,12 @@ dependencies = [
 
 [[package]]
 name = "prost-derive"
-version = "0.14.4"
+version = "0.14.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b570b25f7617e43d59005d0990ccb79e950a423952cea19671b7a876da390adf"
+checksum = "1ad9c5423459fa2f729b8d9235fab810aa29628b171467744fc86d21460ad70d"
 dependencies = [
  "anyhow",
- "itertools 0.14.0",
+ "itertools 0.15.0",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -7725,7 +7724,7 @@ version = "0.14.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f94967dc7688f3054c7fac87473ffae4cc4c3904800e2d9f5b857246d8963b0a"
 dependencies = [
- "prost 0.14.4",
+ "prost 0.14.6",
 ]
 
 [[package]]
@@ -7881,7 +7880,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -8530,7 +8529,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -8610,7 +8609,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs 1.0.10",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -8803,9 +8802,9 @@ checksum = "f638d531eccd6e23b980caf34876660d38e265409d8e99b397ab71eb3612fad0"
 
 [[package]]
 name = "serde"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
+checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
 dependencies = [
  "serde_core",
  "serde_derive",
@@ -8823,18 +8822,18 @@ dependencies = [
 
 [[package]]
 name = "serde_core"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
+checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
 dependencies = [
  "serde_derive",
 ]
 
 [[package]]
 name = "serde_derive"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
+checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -9776,10 +9775,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.4",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -10203,7 +10202,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "50849f68853be452acf590cde0b146665b8d507b3b8af17261df47e02c209ea0"
 dependencies = [
  "bytes",
- "prost 0.14.4",
+ "prost 0.14.6",
  "tonic",
 ]
 
@@ -11008,7 +11007,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

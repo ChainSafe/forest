@@ -64,6 +64,9 @@ impl<T: Provider> MessagePool<T> {
     pub(in crate::message_pool) async fn run_republish_cycle(&self) -> Result<(), Error> {
         let ts = self.cur_tipset.read().shallow_clone();
 
+        // The last cycle's messages must not trigger an early republish, even if this one fails.
+        self.republish.replace_with([]);
+
         // Only republish messages from local addresses, i.e., transactions which
         // were sent to this node directly.
         let local: Vec<Address> = self.local_addrs.read().iter().copied().collect();
@@ -77,8 +80,18 @@ impl<T: Provider> MessagePool<T> {
             }
         }
 
-        let msgs =
-            select_messages_to_republish(self.api.as_ref(), &self.chain_config, &ts, pending_map)?;
+        let msgs = if pending_map.is_empty() {
+            Vec::new()
+        } else {
+            let state_root = self.api.state_after(&ts).await?;
+            select_messages_to_republish(
+                self.api.as_ref(),
+                &self.chain_config,
+                &ts,
+                &state_root,
+                pending_map,
+            )?
+        };
 
         for m in msgs.iter() {
             self.publish_pubsub(m).await?;
@@ -94,11 +107,13 @@ impl<T: Provider> MessagePool<T> {
 ///
 /// Distinct from the block-producer selection path (`selection.rs`): uses
 /// the aggressive [`BASE_FEE_LOWER_BOUND_FACTOR`] of 10 (vs. 100 in the add
-/// path) and caps the result at [`REPUB_MSG_LIMIT`] messages.
+/// path) and caps the result at [`REPUB_MSG_LIMIT`] messages. Reads senders
+/// from `state_root`, the state after executing `base`.
 fn select_messages_to_republish<T>(
     api: &T,
     chain_config: &crate::networks::ChainConfig,
     base: &crate::blocks::Tipset,
+    state_root: &Cid,
     pending: HashMap<Address, HashMap<u64, SignedMessage>>,
 ) -> Result<Vec<SignedMessage>, Error>
 where
@@ -109,14 +124,10 @@ where
     let base_fee = api.chain_compute_base_fee(base)?;
     let base_fee_lower_bound = get_base_fee_lower_bound(&base_fee, BASE_FEE_LOWER_BOUND_FACTOR);
 
-    if pending.is_empty() {
-        return Ok(msgs);
-    }
-
     let mut chains = Chains::new();
     for (actor, mset) in pending.iter() {
         create_message_chains(
-            api,
+            |a| api.get_actor_at(a, state_root),
             actor,
             mset,
             &base_fee_lower_bound,

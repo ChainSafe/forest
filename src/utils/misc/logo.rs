@@ -34,6 +34,7 @@ pub fn reveal_upgrade_logo(network_version: NetworkVersion) {
         NetworkVersion::V27 => reveal_golden_week_upgrade(),
         NetworkVersion::V28 => reveal_fire_horse_upgrade(),
         NetworkVersion::V29 => reveal_solstice_upgrade(),
+        NetworkVersion::V30 => reveal_nv30_upgrade(),
         _ => reveal_three_trees(),
     }
 }
@@ -268,4 +269,9 @@ fn reveal_solstice_upgrade() {
       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
         "###
     );
+}
+
+// TODO: define upgrade nv30 ascii art
+fn reveal_nv30_upgrade() {
+    info!("")
 }

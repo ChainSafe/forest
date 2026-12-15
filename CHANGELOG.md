@@ -27,7 +27,25 @@
 
 ### Breaking
 
+### Added
+
+### Changed
+
+### Removed
+
+### Fixed
+
+## Forest v0.41.0 "Amina"
+
+Non-mandatory release for all operators. This release focuses on hardening the node's networking and RPC capabilities, including stricter validations; check the changelog carefully before upgrading.
+
+### Breaking
+
+- [#7999](https://github.com/ChainSafe/forest/pull/7999): Untrusted message pool pushes (`Filecoin.MpoolPushUntrusted`, `Filecoin.MpoolBatchPushUntrusted`, `eth_sendRawTransactionUntrusted`) reject nonces more than 4 ahead of the sender's next nonce.
+
 - [#7887](https://github.com/ChainSafe/forest/issues/7887): `Filecoin.AuthNew` returns an error when `expirationSecs` puts the expiry before 1970 or past the year 9999; previously a pre-1970 expiry produced a token that never expires, and some far-future values crashed the node.
+
+- [#7997](https://github.com/ChainSafe/forest/issues/7997): Fix the `resource unavailable` error (code: -32002) to match the revised metadata structure Lotus produces.
 
 ### Added
 
@@ -39,9 +57,9 @@
 
 - [#7887](https://github.com/ChainSafe/forest/issues/7887): `forest-cli sync status` and the `forest-tool api compare` report print timestamps in RFC 3339 with a `Z` suffix.
 
-- [#7951](https://github.com/ChainSafe/forest/pull/7951): Forest now validates the peer-to-peer networking messages it receives from other nodes more strictly, dropping malformed ones instead of partially decoding them. This does not affect the JSON-RPC API.
+- [#8002](https://github.com/ChainSafe/forest/pull/8002): Forest runs at most one `hello`-triggered tipset fetch per peer at a time.
 
-### Removed
+- [#7951](https://github.com/ChainSafe/forest/pull/7951): Forest now validates the peer-to-peer networking messages it receives from other nodes more strictly, dropping malformed ones instead of partially decoding them. This does not affect the JSON-RPC API.
 
 ### Fixed
 

@@ -46,6 +46,7 @@ pub enum StateTreeVersion {
     V3,
     V4,
     V5,
+    V6,
 }
 
 impl From<StateTreeVersionV4> for StateTreeVersion {
@@ -57,6 +58,7 @@ impl From<StateTreeVersionV4> for StateTreeVersion {
             StateTreeVersionV4::V3 => Self::V3,
             StateTreeVersionV4::V4 => Self::V4,
             StateTreeVersionV4::V5 => Self::V5,
+            StateTreeVersionV4::V6 => Self::V6,
         }
     }
 }
@@ -95,7 +97,7 @@ impl TryFrom<StateTreeVersion> for StateTreeVersionV2 {
             StateTreeVersion::V2 => Self::V2,
             StateTreeVersion::V3 => Self::V3,
             StateTreeVersion::V4 => Self::V4,
-            StateTreeVersion::V5 => bail!("Impossible conversion"),
+            StateTreeVersion::V5 | StateTreeVersion::V6 => bail!("Impossible conversion"),
         })
     }
 }
@@ -111,6 +113,7 @@ impl TryFrom<StateTreeVersion> for StateTreeVersionV3 {
             StateTreeVersion::V3 => Self::V3,
             StateTreeVersion::V4 => Self::V4,
             StateTreeVersion::V5 => Self::V5,
+            StateTreeVersion::V6 => bail!("Impossible conversion"),
         })
     }
 }
@@ -126,6 +129,7 @@ impl TryFrom<StateTreeVersion> for StateTreeVersionV4 {
             StateTreeVersion::V3 => Self::V3,
             StateTreeVersion::V4 => Self::V4,
             StateTreeVersion::V5 => Self::V5,
+            StateTreeVersion::V6 => Self::V6,
         })
     }
 }
@@ -145,7 +149,7 @@ pub enum StateTree<S> {
     FvmV2(StateTreeV2<S>),
     // fvm-3 support state tree versions 5.
     FvmV3(StateTreeV3<S>),
-    // fvm-4 support state tree versions *.
+    // fvm-4 support state tree versions 5 and 6.
     FvmV4(StateTreeV4<S>),
 }
 
