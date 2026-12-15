@@ -772,6 +772,45 @@ fn states_before_actors_v19_are_refused() {
     ));
 }
 
+/// The reward state of actors v20 has the fields of v19. The same state, read as v20, is
+/// split by the same rules.
+#[test]
+fn states_of_actors_v20_are_split_by_the_same_rules() {
+    let shares = [(ALICE, percent(75)), (BOB, percent(25))];
+    let streams = vec![
+        implicit_stream(MINER_STREAM, percent(60)),
+        explicit_stream(SERVICE_STREAM, percent(40), &shares),
+    ];
+    let before = Snapshot {
+        total_minted_reward: 1_000,
+        total_explicit_minted: 0,
+        total_burn_minted: 0,
+        accrued_pools: vec![pool_of(SERVICE_STREAM, 0)],
+    };
+    // The award mints 100: 60 for the miner, 40 into the service pool.
+    let after = Snapshot {
+        total_minted_reward: 1_100, // + 100
+        total_explicit_minted: 40,
+        total_burn_minted: 0,
+        accrued_pools: vec![pool_of(SERVICE_STREAM, 40)],
+    };
+    let db = MemoryDB::default();
+    let stored_streams = StreamsState {
+        streams,
+        ..Default::default()
+    };
+    let streams_root = db.put_cbor_default(&stored_streams).unwrap();
+    let before = read_as_v20(&reward_state(before, streams_root));
+    let after = read_as_v20(&reward_state(after, streams_root));
+
+    let (stream_rewards, _, amounts) = award_distribution(&before, &after, &db, ANY_EPOCH).unwrap();
+
+    assert_eq!(portions(&stream_rewards), [60, 40]); // 60% (Miner) and 40% (service) of 100
+    assert_eq!(amounts.miner_reward, TokenAmount::from_atto(60));
+    // ALICE's part of the pool: 40 * 75/100. BOB's: 40 * 25/100.
+    assert_eq!(earned(&stream_rewards, SERVICE_STREAM), [30, 10]);
+}
+
 // Helpers.
 
 /// `n` percent as a weight or a share, which are whole numbers out of `DENOM (10^18)`.
@@ -852,6 +891,12 @@ fn reward_state(snapshot: Snapshot, streams_root: Cid) -> RewardState {
         streams_root,
         ..Default::default()
     }
+}
+
+/// The bytes of `state`, decoded as the reward state of actors v20.
+fn read_as_v20(state: &RewardState) -> State {
+    let bytes = fvm_ipld_encoding::to_vec(state).unwrap();
+    State::V20(fvm_ipld_encoding::from_slice(&bytes).unwrap())
 }
 
 /// The portion of every stream, in the order the streams are stored.
