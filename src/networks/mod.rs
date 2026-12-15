@@ -177,7 +177,7 @@ pub enum Height {
     GoldenWeek,
     FireHorse,
     Solstice,
-    Xx,
+    Ponderosa,
 }
 
 impl From<Height> for NetworkVersion {
@@ -220,7 +220,7 @@ impl From<Height> for NetworkVersion {
             Height::GoldenWeek => NetworkVersion::V27,
             Height::FireHorse => NetworkVersion::V28,
             Height::Solstice => NetworkVersion::V29,
-            Height::Xx => NetworkVersion::V30,
+            Height::Ponderosa => NetworkVersion::V30,
         }
     }
 }
@@ -738,7 +738,7 @@ mod tests {
             Height::GoldenWeek,
             Height::FireHorse,
             Height::Solstice,
-            Height::Xx,
+            Height::Ponderosa,
         ];
 
         for height in &REQUIRED_HEIGHTS {
