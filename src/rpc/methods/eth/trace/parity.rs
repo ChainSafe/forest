@@ -101,7 +101,6 @@ pub fn build_traces(
     // Skip if there's nothing more to do and/or `build_trace` told us to skip this one.
     let (recurse_into, invoked_actor) = if let Some(trace) = recurse_into {
         if let Some(invoked_actor) = &trace.invoked_actor {
-            let invoked_actor = invoked_actor.clone();
             (trace, invoked_actor)
         } else {
             return Ok(());
@@ -111,9 +110,9 @@ pub fn build_traces(
     };
 
     let mut sub_env = Environment {
-        caller: trace_to_address(&invoked_actor),
+        caller: trace_to_address(invoked_actor),
         is_evm: is_evm_actor(&invoked_actor.state.code),
-        traces: env.traces.clone(),
+        traces: std::mem::take(&mut env.traces),
         ..Environment::default()
     };
     for subcall in recurse_into.subcalls.iter() {
@@ -222,7 +221,7 @@ pub fn build_trace<'t>(
 
 // Build an EthTrace for a "call" with the given input & output.
 fn trace_call(
-    env: &mut Environment,
+    env: &Environment,
     address: &[i64],
     trace: &ExecutionTrace,
     input: EthBytes,
@@ -262,7 +261,7 @@ fn trace_call(
 
 // Build an EthTrace for a "call", parsing the inputs & outputs as a "native" FVM call.
 fn trace_native_call(
-    env: &mut Environment,
+    env: &Environment,
     address: &[i64],
     trace: &ExecutionTrace,
 ) -> anyhow::Result<EthTrace> {
@@ -282,7 +281,7 @@ fn trace_native_call(
 // Build an EthTrace for a "call", parsing the inputs & outputs as an EVM call (falling back on
 // treating it as a native call).
 fn trace_evm_call<'t>(
-    env: &mut Environment,
+    env: &Environment,
     address: &[i64],
     trace: &'t ExecutionTrace,
 ) -> anyhow::Result<(EthTrace, &'t ExecutionTrace)> {
@@ -307,7 +306,7 @@ fn trace_evm_call<'t>(
 // ExecutionTrace is an Exec or Exec4 method invocation on the Init actor.
 
 fn trace_native_create<'t>(
-    env: &mut Environment,
+    env: &Environment,
     address: &[i64],
     trace: &'t ExecutionTrace,
 ) -> anyhow::Result<(Option<EthTrace>, Option<&'t ExecutionTrace>)> {
@@ -425,7 +424,7 @@ fn decode_create_via_eam(trace: &ExecutionTrace) -> anyhow::Result<(Vec<u8>, Opt
 // Build an EthTrace for an EVM "create" operation. This should only be called with an
 // ExecutionTrace for a Create, Create2, or CreateExternal method invocation on the EAM.
 fn trace_eth_create<'t>(
-    env: &mut Environment,
+    env: &Environment,
     address: &[i64],
     trace: &'t ExecutionTrace,
 ) -> anyhow::Result<(Option<EthTrace>, Option<&'t ExecutionTrace>)> {
