@@ -1,6 +1,7 @@
 // Copyright 2019-2026 ChainSafe Systems
 // SPDX-License-Identifier: Apache-2.0, MIT
 use super::*;
+use crate::shim::actors::latest;
 use crate::shim::actors::power::State;
 use crate::shim::clock::ChainEpoch;
 use crate::shim::econ::TokenAmount;
@@ -198,7 +199,7 @@ impl HasLotusJson for State {
             lotus_json.this_epoch_raw_byte_power,
             lotus_json.this_epoch_quality_adj_power,
             lotus_json.this_epoch_pledge_collateral.into(),
-            fil_actors_shared::v20::builtin::reward::smooth::FilterEstimate {
+            latest::shared::builtin::reward::smooth::FilterEstimate {
                 position: lotus_json.this_epoch_qa_power_smoothed.position,
                 velocity: lotus_json.this_epoch_qa_power_smoothed.velocity,
             },

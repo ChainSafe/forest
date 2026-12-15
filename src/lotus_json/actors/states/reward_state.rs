@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0, MIT
 
 use super::*;
+use crate::shim::actors::latest;
 use crate::shim::actors::reward::{State, StreamAccrual};
 use crate::shim::address::Address;
 use crate::shim::clock::ChainEpoch;
@@ -265,7 +266,7 @@ impl HasLotusJson for State {
                 1,
                 BigInt::from(1),
                 TokenAmount::from_atto(1).into(),
-                fil_actors_shared::v20::builtin::reward::smooth::FilterEstimate {
+                latest::shared::builtin::reward::smooth::FilterEstimate {
                     position: BigInt::from(1),
                     velocity: BigInt::from(1),
                 },
@@ -274,7 +275,7 @@ impl HasLotusJson for State {
                 TokenAmount::from_atto(1).into(),
                 TokenAmount::from_atto(1).into(),
                 TokenAmount::from_atto(1).into(),
-                vec![fil_actor_reward_state::v20::StreamAccrual {
+                vec![latest::reward::StreamAccrual {
                     id: 2,
                     amount: TokenAmount::from_atto(1).into(),
                 }],
@@ -316,7 +317,7 @@ impl HasLotusJson for State {
             lotus_json.effective_network_time,
             lotus_json.effective_baseline_power,
             lotus_json.this_epoch_reward.into(),
-            fil_actors_shared::v20::builtin::reward::smooth::FilterEstimate {
+            latest::shared::builtin::reward::smooth::FilterEstimate {
                 position: lotus_json.this_epoch_reward_smoothed.position,
                 velocity: lotus_json.this_epoch_reward_smoothed.velocity,
             },

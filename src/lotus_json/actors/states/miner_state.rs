@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0, MIT
 
 use super::*;
+use crate::shim::actors::latest;
 use crate::shim::actors::miner::State;
 use crate::shim::clock::ChainEpoch;
 use crate::shim::econ::TokenAmount;
@@ -155,7 +156,7 @@ impl HasLotusJson for State {
                 Default::default(),
                 Default::default(),
                 Default::default(),
-                fil_actor_miner_state::v20::VestingFunds(None),
+                latest::miner::VestingFunds(None),
                 Default::default(),
                 Default::default(),
                 Default::default(),
@@ -198,7 +199,7 @@ impl HasLotusJson for State {
     fn from_lotus_json(lotus_json: Self::LotusJson) -> Self {
         let vesting_funds = match &lotus_json.vesting_funds {
             Some(VestingFundsValue::Embedded(vesting_funds_json)) => {
-                use fil_actor_miner_state::v20::{VestingFund, VestingFunds, VestingFundsInner};
+                use latest::miner::{VestingFund, VestingFunds, VestingFundsInner};
                 VestingFunds(Some(VestingFundsInner {
                     head: VestingFund {
                         epoch: vesting_funds_json.head.epoch,
@@ -208,11 +209,11 @@ impl HasLotusJson for State {
                 }))
             }
             Some(VestingFundsValue::Cid(_)) => {
-                use fil_actor_miner_state::v20::VestingFunds;
+                use latest::miner::VestingFunds;
                 VestingFunds(None)
             }
             None => {
-                use fil_actor_miner_state::v20::VestingFunds;
+                use latest::miner::VestingFunds;
                 VestingFunds(None)
             }
         };
