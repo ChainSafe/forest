@@ -2615,6 +2615,89 @@
   },
   {
     "network": {
+      "type": "devnet",
+      "name": "devnet"
+    },
+    "version": "v20.0.0-rc1",
+    "bundle_cid": "bafy2bzaceaggj3dgfq5iadyjkmk6a3aa36ikzwz3dkvttrycwd27ktn53iyay",
+    "manifest": {
+      "actors": [
+        [
+          "system",
+          1,
+          "bafk2bzaceaxnk6qmstsbrekmztuz634k7aj2sbu2fsbojj6bcl5g6i3foc4xm"
+        ],
+        [
+          "init",
+          2,
+          "bafk2bzaceb7bvuhitch7vjm5oacvizw32utumbel2jdees2zpichaboyxxnte"
+        ],
+        [
+          "cron",
+          3,
+          "bafk2bzaceduhhdqyesubg3yyntt3zeyz2x2vyt3cplfhshp37pltpffwmes6i"
+        ],
+        [
+          "account",
+          4,
+          "bafk2bzaceaaglih5csixm577ffl3t3vda7rr4j6hchpd7fkeifvb5rvacgkkw"
+        ],
+        [
+          "storagepower",
+          5,
+          "bafk2bzacedayox7x5fdutyuyjgrvgnxkui4zws6jelab4yttwdpa7a4wqpwik"
+        ],
+        [
+          "storageminer",
+          6,
+          "bafk2bzaceaci343wmlionpwf6v7mgkbictukbegozwmlf5jmqg3cs2aj2e3bi"
+        ],
+        [
+          "storagemarket",
+          7,
+          "bafk2bzacebsfvswgoumm7qb44m5m5fipyrznxs6jbmk2xafvm7tegb3lushoc"
+        ],
+        [
+          "paymentchannel",
+          8,
+          "bafk2bzacecrny3dm7q62dzwjxqdtvpepoq7sy7pzenyboeoge55452addl6xa"
+        ],
+        [
+          "multisig",
+          9,
+          "bafk2bzacecubfchuyiwzlsotszlxncwz6aknn3f4ek6sosl2y2s47pqyj5m2g"
+        ],
+        [
+          "reward",
+          10,
+          "bafk2bzacecdiwdjfx6rlsvks3ivv5p2hhbeweefij7ghrjojrjpnhiigkg7go"
+        ],
+        [
+          "placeholder",
+          13,
+          "bafk2bzaceaio2ulgx3o6jtttskz7xxvbvoe4xm3xvicovzu6glpz3tuygk2z2"
+        ],
+        [
+          "evm",
+          14,
+          "bafk2bzacebbxcfymzytvub5z32s3rwlwdn35kne55kd37qgabt5t4woia4tx6"
+        ],
+        [
+          "eam",
+          15,
+          "bafk2bzaceaewmuzf23y2bx6ylqpvqacl2wtrprjoxqpceac6wzf5iq54uotlw"
+        ],
+        [
+          "ethaccount",
+          16,
+          "bafk2bzacedsuflgkehyhqih44lzuponenaknmom4nxhacbyoy4z2aocj2qsi6"
+        ]
+      ],
+      "actor_list_cid": "bafy2bzacebied2j46rlywivaf67tdynjwpthnnj6ki5uvf4svvcxhc72x4trm"
+    }
+  },
+  {
+    "network": {
       "type": "mainnet"
     },
     "version": "v9.0.3",
