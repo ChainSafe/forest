@@ -136,7 +136,7 @@ macro_rules! impl_sector_on_chain_info {
 }
 impl_sector_on_chain_info!(simple_qa: v9, v10, v11);
 impl_sector_on_chain_info!(flags_bits: v13, v14, v15);
-impl_sector_on_chain_info!(optional_rewards: v16, v17, v18, v19);
+impl_sector_on_chain_info!(optional_rewards: v16, v17, v18, v19, v20);
 
 macro_rules! impl_sector_pre_commit_on_chain_info {
     ($($v:ident),+ $(,)?) => { $(
@@ -151,7 +151,9 @@ macro_rules! impl_sector_pre_commit_on_chain_info {
         }
     )+ };
 }
-impl_sector_pre_commit_on_chain_info!(v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19);
+impl_sector_pre_commit_on_chain_info!(
+    v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20
+);
 
 // v8 predates the unsealed-CID field; every later version carries it.
 impl From<fil_actor_miner_state::v8::SectorPreCommitInfo> for SectorPreCommitInfo {
@@ -185,7 +187,7 @@ macro_rules! impl_sector_pre_commit_info {
         }
     )+ };
 }
-impl_sector_pre_commit_info!(v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19);
+impl_sector_pre_commit_info!(v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20);
 
 #[cfg(test)]
 mod tests {
@@ -214,7 +216,8 @@ mod tests {
             v16,
             v17,
             v18,
-            v19
+            v19,
+            v20
         );
     }
 
@@ -246,7 +249,8 @@ mod tests {
             v16,
             v17,
             v18,
-            v19
+            v19,
+            v20
         );
     }
 }

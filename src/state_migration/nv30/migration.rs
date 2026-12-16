@@ -56,7 +56,7 @@ where
 {
     let new_manifest_cid = chain_config
         .height_infos
-        .get(&Height::Xx)
+        .get(&Height::Ponderosa)
         .context("no height info for network version NV30")?
         .bundle
         .as_ref()

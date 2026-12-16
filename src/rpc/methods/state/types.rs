@@ -475,7 +475,7 @@ pub struct RecipientReward {
 /// shares + burn share = 100% and portion = earned + burned + rounding adjustment.
 #[cfg(test)]
 pub fn assert_award_conserved(streams: &[StreamReward], burn_weight: u64, amounts: &RewardAmounts) {
-    use fil_actor_reward_state::v19::DENOM;
+    use crate::shim::actors::latest::reward::DENOM;
 
     assert_eq!(
         amounts.minted_reward,

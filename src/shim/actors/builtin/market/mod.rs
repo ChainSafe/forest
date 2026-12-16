@@ -40,6 +40,9 @@ use fil_actor_market_state::v18::balance_table::BalanceTable as V18BalanceTable;
 use fil_actor_market_state::v19::DealArray as V19DealArray;
 use fil_actor_market_state::v19::DealMetaArray as V19DealMetaArray;
 use fil_actor_market_state::v19::balance_table::BalanceTable as V19BalanceTable;
+use fil_actor_market_state::v20::DealArray as V20DealArray;
+use fil_actor_market_state::v20::DealMetaArray as V20DealMetaArray;
+use fil_actor_market_state::v20::balance_table::BalanceTable as V20BalanceTable;
 use fil_actors_shared::v9::AsActorError as V9AsActorError;
 use fil_actors_shared::v10::{AsActorError as V10AsActorError, DealWeight};
 use fil_actors_shared::v11::AsActorError as V11AsActorError;
@@ -51,6 +54,7 @@ use fil_actors_shared::v16::AsActorError as V16AsActorError;
 use fil_actors_shared::v17::AsActorError as V17AsActorError;
 use fil_actors_shared::v18::AsActorError as V18AsActorError;
 use fil_actors_shared::v19::AsActorError as V19AsActorError;
+use fil_actors_shared::v20::AsActorError as V20AsActorError;
 use fvm_ipld_blockstore::Blockstore;
 use fvm_shared2::error::ExitCode as FVMExitCode;
 use fvm_shared3::error::ExitCode as FVM3ExitCode;
@@ -82,6 +86,7 @@ pub enum State {
     V17(fil_actor_market_state::v17::State),
     V18(fil_actor_market_state::v18::State),
     V19(fil_actor_market_state::v19::State),
+    V20(fil_actor_market_state::v20::State),
 }
 
 impl State {
@@ -100,7 +105,7 @@ impl State {
         total_client_storage_fee: fvm_shared4::econ::TokenAmount,
         provider_sectors: Cid,
     ) -> Self {
-        State::V19(fil_actor_market_state::v19::State {
+        State::V20(fil_actor_market_state::v20::State {
             proposals,
             states,
             pending_proposals,
@@ -150,6 +155,9 @@ impl State {
             Self::V19(s) => {
                 V19BalanceTable::from_root(store, &s.escrow_table, "escrow table")?.into()
             }
+            Self::V20(s) => {
+                V20BalanceTable::from_root(store, &s.escrow_table, "escrow table")?.into()
+            }
         })
     }
 
@@ -187,6 +195,9 @@ impl State {
             Self::V19(s) => {
                 V19BalanceTable::from_root(store, &s.locked_table, "locked table")?.into()
             }
+            Self::V20(s) => {
+                V20BalanceTable::from_root(store, &s.locked_table, "locked table")?.into()
+            }
         })
     }
 
@@ -208,6 +219,7 @@ impl State {
             State::V17(st) => Ok(DealProposals::V17(st.load_proposals(store)?)),
             State::V18(st) => Ok(DealProposals::V18(st.load_proposals(store)?)),
             State::V19(st) => Ok(DealProposals::V19(st.load_proposals(store)?)),
+            State::V20(st) => Ok(DealProposals::V20(st.load_proposals(store)?)),
         }
     }
 
@@ -274,6 +286,11 @@ impl State {
                 FVM4ExitCode::USR_ILLEGAL_STATE,
                 "failed to load deal state array",
             )?)),
+            State::V20(st) => Ok(DealStates::V20(V20AsActorError::context_code(
+                V20DealMetaArray::load(&st.states, store),
+                FVM4ExitCode::USR_ILLEGAL_STATE,
+                "failed to load deal state array",
+            )?)),
         }
     }
 
@@ -292,6 +309,7 @@ impl State {
             State::V17(st) => st.get_total_locked().into(),
             State::V18(st) => st.get_total_locked().into(),
             State::V19(st) => st.get_total_locked().into(),
+            State::V20(st) => st.get_total_locked().into(),
         }
     }
 
@@ -379,6 +397,13 @@ impl State {
                 curr_epoch,
                 sector_exp,
             )?),
+            State::V20(st) => Ok(st.verify_deals_for_activation(
+                store,
+                &addr.into(),
+                deal_ids,
+                curr_epoch,
+                sector_exp,
+            )?),
         }
     }
 }
@@ -397,6 +422,7 @@ pub enum BalanceTable<'bs, BS: Blockstore> {
     V17(V17BalanceTable<&'bs BS>),
     V18(V18BalanceTable<&'bs BS>),
     V19(V19BalanceTable<&'bs BS>),
+    V20(V20BalanceTable<&'bs BS>),
 }
 
 #[delegated_enum(impl_conversions)]
@@ -412,6 +438,7 @@ pub enum DealProposals<'bs, BS> {
     V17(V17DealArray<'bs, BS>),
     V18(V18DealArray<'bs, BS>),
     V19(V19DealArray<'bs, BS>),
+    V20(V20DealArray<'bs, BS>),
 }
 
 impl<BS> DealProposals<'_, BS>
@@ -756,6 +783,33 @@ impl TryFrom<&fil_actor_market_state::v19::DealProposal> for DealProposal {
         })
     }
 }
+impl TryFrom<&fil_actor_market_state::v20::DealProposal> for DealProposal {
+    type Error = anyhow::Error;
+
+    fn try_from(
+        deal_proposal: &fil_actor_market_state::v20::DealProposal,
+    ) -> Result<Self, Self::Error> {
+        Ok(Self {
+            piece_cid: deal_proposal.piece_cid,
+            piece_size: deal_proposal.piece_size.into(),
+            verified_deal: deal_proposal.verified_deal,
+            client: deal_proposal.client.into(),
+            provider: deal_proposal.provider.into(),
+            label: match &deal_proposal.label {
+                fil_actor_market_state::v20::Label::String(s) => s.clone(),
+                fil_actor_market_state::v20::Label::Bytes(b) if b.is_empty() => Default::default(),
+                fil_actor_market_state::v20::Label::Bytes(b) => {
+                    String::from_utf8(b.clone()).unwrap_or_default()
+                }
+            },
+            start_epoch: deal_proposal.start_epoch,
+            end_epoch: deal_proposal.end_epoch,
+            storage_price_per_epoch: deal_proposal.storage_price_per_epoch.clone().into(),
+            provider_collateral: deal_proposal.provider_collateral.clone().into(),
+            client_collateral: deal_proposal.client_collateral.clone().into(),
+        })
+    }
+}
 
 pub enum DealStates<'bs, BS> {
     V8(V9DealMetaArray<'bs, BS>),
@@ -770,6 +824,7 @@ pub enum DealStates<'bs, BS> {
     V17(V17DealMetaArray<'bs, BS>),
     V18(V18DealMetaArray<'bs, BS>),
     V19(V19DealMetaArray<'bs, BS>),
+    V20(V20DealMetaArray<'bs, BS>),
 }
 
 impl<BS> DealStates<'_, BS>
@@ -856,6 +911,13 @@ where
                 sector_number: deal_state.sector_number,
             })),
             DealStates::V19(deal_array) => Ok(deal_array.get(key)?.map(|deal_state| DealState {
+                sector_start_epoch: deal_state.sector_start_epoch,
+                last_updated_epoch: deal_state.last_updated_epoch,
+                slash_epoch: deal_state.slash_epoch,
+                verified_claim: 0,
+                sector_number: deal_state.sector_number,
+            })),
+            DealStates::V20(deal_array) => Ok(deal_array.get(key)?.map(|deal_state| DealState {
                 sector_start_epoch: deal_state.sector_start_epoch,
                 last_updated_epoch: deal_state.last_updated_epoch,
                 slash_epoch: deal_state.slash_epoch,
