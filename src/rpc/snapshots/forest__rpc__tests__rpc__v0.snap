@@ -2695,11 +2695,9 @@ methods:
             $ref: "#/components/schemas/Cid"
     result:
       name: Filecoin.StateGetActor.Result
-      required: false
+      required: true
       schema:
-        anyOf:
-          - $ref: "#/components/schemas/ActorState"
-          - type: "null"
+        $ref: "#/components/schemas/ActorState"
     paramStructure: by-position
   - name: Filecoin.StateGetAllAllocations
     description: Returns all allocations available in the verified registry actor.

@@ -256,7 +256,7 @@ pub async fn get_actor(client: &Client, addr: Address) -> anyhow::Result<Option<
         .call(StateGetActor::request((addr, ApiTipsetKey(None)))?)
         .await
     {
-        Ok(actor) => Ok(actor),
+        Ok(actor) => Ok(Some(actor)),
         Err(e) if is_unknown_actor_error(&e) => Ok(None),
         Err(e) => Err(anyhow::anyhow!("{e:#}")),
     }
