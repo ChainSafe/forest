@@ -191,7 +191,7 @@ impl ForestExterns {
         // (b) time-offset mining fault
         // strictly speaking no need to compare heights based on double fork mining
         // check above, but at same height this would be a different fault.
-        if bh_1.parents == bh_2.parents && bh_1.epoch != bh_2.epoch {
+        if bh_1.parents.compare_loose(&bh_2.parents) && bh_1.epoch != bh_2.epoch {
             fault_type = Some(ConsensusFaultType::TimeOffsetMining);
         };
 
@@ -202,7 +202,7 @@ impl ForestExterns {
         // omitting A from its tipset
         if !extra.is_empty() {
             let bh_3 = from_slice_with_fallback::<CachingBlockHeader>(extra)?;
-            if bh_1.parents == bh_3.parents
+            if bh_1.parents.compare_loose(&bh_3.parents)
                 && bh_1.epoch == bh_3.epoch
                 && bh_2.parents.contains(*bh_3.cid())
                 && !bh_2.parents.contains(*bh_1.cid())
