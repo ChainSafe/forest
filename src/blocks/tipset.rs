@@ -77,10 +77,7 @@ impl TipsetKey {
     /// https://github.com/filecoin-project/lotus/blob/807f1da58602d79b131572bb9299add02be77f13/chain/types/blockheader.go#L153
     pub fn compare_loose(&self, other: &TipsetKey) -> bool {
         let (a, b) = (self.to_cids(), other.to_cids());
-        a.len() == b.len() && {
-            let set: std::collections::HashSet<&Cid> = a.iter().collect();
-            b.iter().all(|c| set.contains(c))
-        }
+        a.len() == b.len() && b.iter().all(|c| a.contains(c))
     }
 
     /// Terse representation of the tipset key.
