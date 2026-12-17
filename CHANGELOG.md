@@ -27,9 +27,27 @@
 
 ### Breaking
 
+### Added
+
+- [#7931](https://github.com/ChainSafe/forest/issues/7931): Added support for the NV30 network upgrade on devnets with the `v20.0.0-rc1` actor bundle. Set its height with the `FOREST_PONDEROSA_HEIGHT` environment variable.
+
+### Changed
+
+### Removed
+
+### Fixed
+
+## Forest v0.41.0 "Amina"
+
+Non-mandatory release for all operators. This release focuses on hardening the node's networking and RPC capabilities, including stricter validations; check the changelog carefully before upgrading.
+
+### Breaking
+
 - [#7999](https://github.com/ChainSafe/forest/pull/7999): Untrusted message pool pushes (`Filecoin.MpoolPushUntrusted`, `Filecoin.MpoolBatchPushUntrusted`, `eth_sendRawTransactionUntrusted`) reject nonces more than 4 ahead of the sender's next nonce.
 
 - [#7887](https://github.com/ChainSafe/forest/issues/7887): `Filecoin.AuthNew` returns an error when `expirationSecs` puts the expiry before 1970 or past the year 9999; previously a pre-1970 expiry produced a token that never expires, and some far-future values crashed the node.
+
+- [#7997](https://github.com/ChainSafe/forest/issues/7997): Fix the `resource unavailable` error (code: -32002) to match the revised metadata structure Lotus produces.
 
 ### Added
 
@@ -44,8 +62,6 @@
 - [#8002](https://github.com/ChainSafe/forest/pull/8002): Forest runs at most one `hello`-triggered tipset fetch per peer at a time.
 
 - [#7951](https://github.com/ChainSafe/forest/pull/7951): Forest now validates the peer-to-peer networking messages it receives from other nodes more strictly, dropping malformed ones instead of partially decoding them. This does not affect the JSON-RPC API.
-
-### Removed
 
 ### Fixed
 

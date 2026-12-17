@@ -410,11 +410,13 @@ macro_rules! impl_lotus_json_for_power_miner_power_params {
     };
 }
 
-impl_lotus_json_for_power_miner_power_params!(17, 18, 19);
-impl_lotus_json_for_power_create_miner_params!(8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19);
+impl_lotus_json_for_power_miner_power_params!(17, 18, 19, 20);
+impl_lotus_json_for_power_create_miner_params!(8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20);
 impl_lotus_json_for_power_update_claimed_power_params!(
-    8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19
+    8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20
 );
-impl_lotus_json_for_power_enroll_cron_event_params!(8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19);
-impl_lotus_json_for_power_update_pledge_total_params!(10, 11, 12, 13, 14, 15, 16, 17, 18, 19);
-impl_lotus_json_for_power_miner_raw_power_params!(10, 11, 12, 13, 14, 15, 16, 17, 18, 19);
+impl_lotus_json_for_power_enroll_cron_event_params!(
+    8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20
+);
+impl_lotus_json_for_power_update_pledge_total_params!(10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20);
+impl_lotus_json_for_power_miner_raw_power_params!(10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20);

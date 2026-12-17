@@ -38,10 +38,12 @@ reason = """use `crate::utils::forest_rng` instead."""
 
 [[disallowed-types]]
 path = "rand::rngs::OsRng"
+allow-invalid = true
 reason = """use `crate::utils::forest_os_rng` instead."""
 
 [[disallowed-methods]]
 path = "rand::thread_rng"
+allow-invalid = true
 reason = """use `crate::utils::forest_rng` instead."""
 
 [[disallowed-methods]]

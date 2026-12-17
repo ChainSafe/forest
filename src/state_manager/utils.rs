@@ -434,9 +434,9 @@ pub mod state_compute {
         #[fickle::fickle]
         async fn cargo_test_reward_distribution_calibnet_4109134() {
             use crate::rpc::state::{RewardAmounts, assert_award_conserved};
+            use crate::shim::actors::latest::reward::DENOM;
             use crate::shim::actors::reward;
             use crate::shim::econ::TokenAmount;
-            use fil_actor_reward_state::v19::DENOM;
 
             let chain = NetworkChain::Calibnet;
             let snapshot = get_state_compute_snapshot(&chain, 4109134).await.unwrap();

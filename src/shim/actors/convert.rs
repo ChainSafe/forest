@@ -14,6 +14,7 @@ use fil_actors_shared::v16::runtime::Policy as PolicyV16;
 use fil_actors_shared::v17::runtime::Policy as PolicyV17;
 use fil_actors_shared::v18::runtime::Policy as PolicyV18;
 use fil_actors_shared::v19::runtime::Policy as PolicyV19;
+use fil_actors_shared::v20::runtime::Policy as PolicyV20;
 use fvm_shared2::address::Address as AddressV2;
 use fvm_shared2::econ::TokenAmount as TokenAmountV2;
 use fvm_shared2::piece::PaddedPieceSize as PaddedPieceSizeV2;
@@ -563,6 +564,7 @@ macro_rules! from_policy_v13_no_fil_plus {
 }
 from_policy_v13_no_fil_plus! {
     from_policy_v13_to_v19, v19, PolicyV19;
+    from_policy_v13_to_v20, v20, PolicyV20;
 }
 
 #[cfg(test)]
@@ -731,6 +733,7 @@ mod tests {
         assert_eq!(from_policy_v13_to_v17(&p).sectors_max, p.sectors_max);
         assert_eq!(from_policy_v13_to_v18(&p).sectors_max, p.sectors_max);
         assert_eq!(from_policy_v13_to_v19(&p).sectors_max, p.sectors_max);
+        assert_eq!(from_policy_v13_to_v20(&p).sectors_max, p.sectors_max);
 
         // Fields that only exist on some versions.
         assert_eq!(

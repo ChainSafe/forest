@@ -14,6 +14,9 @@ use crate::dev::subcommands::tests_cmd::helpers::{
 use crate::rpc::prelude::*;
 use crate::rpc::types::{MessageFilter, MinerPartitions};
 use crate::rpc::{LOOKBACK_NO_LIMIT, humanize_rpc_error};
+use crate::shim::actors::latest::miner::{
+    DisputeWindowedPoStParams, Method, SubmitWindowedPoStParams,
+};
 use crate::shim::actors::miner::DeadlineInfo;
 use crate::shim::address::Address;
 use crate::shim::crypto::DomainSeparationTag;
@@ -22,7 +25,6 @@ use crate::shim::message::Message;
 use crate::shim::sector::RegisteredPoStProof;
 use anyhow::{Context as _, bail, ensure};
 use cid::Cid;
-use fil_actor_miner_state::v19::{DisputeWindowedPoStParams, Method, SubmitWindowedPoStParams};
 use fil_actors_shared::fvm_ipld_bitfield::BitField;
 use fvm_ipld_encoding::RawBytes;
 use itertools::Itertools as _;
