@@ -29,6 +29,8 @@ use crate::{make_butterfly_policy, make_calibnet_policy, make_devnet_policy, mak
 pub use network_name::{GenesisNetworkName, StateNetworkName};
 
 mod actors_bundle;
+#[cfg(test)]
+pub use actors_bundle::devnet_bundle;
 pub use actors_bundle::{
     ACTOR_BUNDLES, ACTOR_BUNDLES_METADATA, ActorBundleInfo, ActorBundleMetadata,
     generate_actor_bundle, get_actor_bundles_metadata,
@@ -177,7 +179,7 @@ pub enum Height {
     GoldenWeek,
     FireHorse,
     Solstice,
-    Xx,
+    Ponderosa,
 }
 
 impl From<Height> for NetworkVersion {
@@ -220,7 +222,7 @@ impl From<Height> for NetworkVersion {
             Height::GoldenWeek => NetworkVersion::V27,
             Height::FireHorse => NetworkVersion::V28,
             Height::Solstice => NetworkVersion::V29,
-            Height::Xx => NetworkVersion::V30,
+            Height::Ponderosa => NetworkVersion::V30,
         }
     }
 }
@@ -738,7 +740,7 @@ mod tests {
             Height::GoldenWeek,
             Height::FireHorse,
             Height::Solstice,
-            Height::Xx,
+            Height::Ponderosa,
         ];
 
         for height in &REQUIRED_HEIGHTS {

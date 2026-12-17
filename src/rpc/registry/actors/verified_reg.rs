@@ -270,5 +270,9 @@ pub(crate) fn register_actor_methods(
         ActorVersion::V19 => {
             register_verified_reg_v12_plus!(registry, cid, fil_actor_verifreg_state::v19, v19)
         }
+        // FIP-0121 deleted the verified registry actor in actors v20, so later versions register
+        // nothing.
+        // https://github.com/filecoin-project/FIPs/blob/master/FIPS/fip-0121.md
+        _ => {}
     }
 }

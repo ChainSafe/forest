@@ -241,5 +241,8 @@ pub(crate) fn register_actor_methods(
         ActorVersion::V19 => {
             register_market_versions_19_onwards!(registry, cid, fil_actor_market_state::v19)
         }
+        ActorVersion::V20 => {
+            register_market_versions_19_onwards!(registry, cid, fil_actor_market_state::v20)
+        }
     }
 }
