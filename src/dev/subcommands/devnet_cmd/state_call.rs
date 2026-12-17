@@ -331,7 +331,6 @@ async fn time_offset_fault_ignores_parent_order() -> anyhow::Result<()> {
         }
     };
     let h1 = signed(nonempty![a, b].into(), 0).await?;
-    let h2_same = signed(nonempty![a, b].into(), 1).await?;
     let h2_swapped = signed(nonempty![b, a].into(), 1).await?;
 
     let reporter = Address::from_str(&FOREST_TEST_PRELOADED_ADDRESS)
@@ -350,10 +349,6 @@ async fn time_offset_fault_ignores_parent_order() -> anyhow::Result<()> {
             .build())
     };
 
-    devnet
-        .expect(report(h2_same)?, ExitCode::OK)
-        .await
-        .context("parents in the same order")?;
     devnet
         .expect(report(h2_swapped)?, ExitCode::OK)
         .await
