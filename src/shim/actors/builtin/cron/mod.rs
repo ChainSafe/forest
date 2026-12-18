@@ -28,6 +28,7 @@ pub enum State {
     V17(fil_actor_cron_state::v17::State),
     V18(fil_actor_cron_state::v18::State),
     V19(fil_actor_cron_state::v19::State),
+    V20(fil_actor_cron_state::v20::State),
 }
 
 impl State {
@@ -36,13 +37,13 @@ impl State {
             .into_iter()
             .map(|entry| entry.into_latest_inner())
             .collect();
-        State::V19(fil_actor_cron_state::v19::State {
+        State::V20(fil_actor_cron_state::v20::State {
             entries: latest_entries,
         })
     }
 
-    pub fn default_latest_version(entries: Vec<fil_actor_cron_state::v19::Entry>) -> Self {
-        State::V19(fil_actor_cron_state::v19::State { entries })
+    pub fn default_latest_version(entries: Vec<fil_actor_cron_state::v20::Entry>) -> Self {
+        State::V20(fil_actor_cron_state::v20::State { entries })
     }
 }
 
@@ -61,6 +62,7 @@ pub enum Entry {
     V17(fil_actor_cron_state::v17::Entry),
     V18(fil_actor_cron_state::v18::Entry),
     V19(fil_actor_cron_state::v19::Entry),
+    V20(fil_actor_cron_state::v20::Entry),
 }
 
 impl Entry {
@@ -68,15 +70,15 @@ impl Entry {
         receiver: fvm_shared4::address::Address,
         method_num: u64,
     ) -> Self {
-        Entry::V19(fil_actor_cron_state::v19::Entry {
+        Entry::V20(fil_actor_cron_state::v20::Entry {
             receiver,
             method_num,
         })
     }
 
-    pub fn into_latest_inner(self) -> fil_actor_cron_state::v19::Entry {
+    pub fn into_latest_inner(self) -> fil_actor_cron_state::v20::Entry {
         let latest_entry = self.into_lotus_json();
-        fil_actor_cron_state::v19::Entry {
+        fil_actor_cron_state::v20::Entry {
             receiver: latest_entry.receiver.into(),
             method_num: latest_entry.method_num,
         }

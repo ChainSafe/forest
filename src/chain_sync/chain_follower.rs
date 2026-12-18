@@ -29,7 +29,7 @@ use crate::{
         validation::GossipBlockValidator,
     },
     libp2p::{NetworkEvent, PubsubMessage, hello::HelloRequest},
-    message_pool::MessagePool,
+    message_pool::{MessagePool, MpoolProvider},
     networks::calculate_expected_epoch,
     prelude::*,
     shim::clock::ChainEpoch,
@@ -46,10 +46,7 @@ use std::{
     sync::LazyLock,
     time::{Duration, Instant},
 };
-use tokio::{
-    sync::{Notify, OwnedSemaphorePermit, Semaphore},
-    task::JoinSet,
-};
+use tokio::{sync::Notify, task::JoinSet};
 use tokio_util::sync::CancellationToken;
 
 pub struct ChainFollower {
@@ -92,7 +89,7 @@ pub struct ChainFollower {
     stateless_mode: bool,
 
     /// Message pool
-    mem_pool: MessagePool<ChainStore>,
+    mem_pool: MessagePool<MpoolProvider>,
 }
 
 impl ShallowClone for ChainFollower {
@@ -121,7 +118,7 @@ impl ChainFollower {
         genesis: Tipset,
         net_handler: flume::Receiver<NetworkEvent>,
         stateless_mode: bool,
-        mem_pool: MessagePool<ChainStore>,
+        mem_pool: MessagePool<MpoolProvider>,
     ) -> Self {
         crate::def_is_env_truthy!(cache_disabled, "FOREST_DISABLE_BAD_BLOCK_CACHE");
         let (tipset_sender, tipset_receiver) = flume::bounded(20);
@@ -217,7 +214,7 @@ async fn chain_follower(
     tipset_sender: flume::Sender<FullTipset>,
     tipset_receiver: Arc<flume::Receiver<FullTipset>>,
     network: &SyncNetworkContext,
-    mem_pool: &MessagePool<ChainStore>,
+    mem_pool: &MessagePool<MpoolProvider>,
     sync_status: &SyncStatus,
     genesis: &Tipset,
     stateless_mode: bool,
@@ -226,7 +223,9 @@ async fn chain_follower(
 
     let seen_block_cache = SeenBlockCache::default();
 
-    let hello_fetch_limiter = Arc::new(Semaphore::new(*MAX_CONCURRENT_HELLO_TRIGGERED_FETCHES));
+    let hello_fetch_limiter = Arc::new(HelloFetchLimiter::new(
+        *MAX_CONCURRENT_HELLO_TRIGGERED_FETCHES,
+    ));
 
     let mut set = JoinSet::new();
     let cancellation_token = CancellationToken::new();
@@ -259,8 +258,8 @@ async fn chain_follower(
                 // would otherwise stall the loop and back up the unbounded event queue.
                 match event {
                     NetworkEvent::HelloResponseOutbound { request, source } => {
-                        let Ok(permit) = hello_fetch_limiter.shallow_clone().try_acquire_owned() else {
-                            debug!(%source, "dropping hello-triggered tipset fetch: too many in flight");
+                        let Some(permit) = hello_fetch_limiter.try_acquire(source) else {
+                            debug!(%source, "dropping hello-triggered tipset fetch: one already in flight for this peer or too many in total");
                             continue;
                         };
                         spawn_tipset_fetch(
@@ -585,14 +584,49 @@ fn handle_peer_disconnected_event(network: &SyncNetworkContext, peer_id: PeerId)
 /// Uncapped, a flood spawns fetches without bound, each pinning a blocking-pool
 /// thread for the chain-exchange timeout (up to 60 seconds). Excess is dropped, not queued.
 static MAX_CONCURRENT_HELLO_TRIGGERED_FETCHES: LazyLock<usize> = LazyLock::new(|| {
-    // `.min` keeps an oversized override from panicking `Semaphore::new`.
     env_or_default_logged(
         "FOREST_MAX_CONCURRENT_HELLO_TRIGGERED_FETCHES",
         nonzero!(16_usize),
     )
     .get()
-    .min(Semaphore::MAX_PERMITS)
 });
+
+/// Admits a hello-triggered fetch only while fewer than `max` are in flight and none is in
+/// flight for the same peer ID. Peer IDs are free to mint, so this stops a single identity
+/// from holding every slot, not a host running many.
+struct HelloFetchLimiter {
+    max: usize,
+    in_flight: Mutex<HashSet<PeerId>>,
+}
+
+impl HelloFetchLimiter {
+    fn new(max: usize) -> Self {
+        Self {
+            max,
+            in_flight: Default::default(),
+        }
+    }
+
+    fn try_acquire(self: &Arc<Self>, peer: PeerId) -> Option<HelloFetchPermit> {
+        let mut in_flight = self.in_flight.lock();
+        (in_flight.len() < self.max && in_flight.insert(peer)).then(|| HelloFetchPermit {
+            peer,
+            limiter: self.shallow_clone(),
+        })
+    }
+}
+
+/// Holds a [`HelloFetchLimiter`] slot until dropped.
+struct HelloFetchPermit {
+    peer: PeerId,
+    limiter: Arc<HelloFetchLimiter>,
+}
+
+impl Drop for HelloFetchPermit {
+    fn drop(&mut self) {
+        self.limiter.in_flight.lock().remove(&self.peer);
+    }
+}
 
 /// Fetches a tipset off the event loop, forwarding a success into `tipset_sender`
 /// (the same channel miner tipsets use). Any `permit` is held for the fetch.
@@ -603,7 +637,7 @@ fn spawn_tipset_fetch(
     tipset_keys: TipsetKey,
     tipset_sender: flume::Sender<FullTipset>,
     cancellation_token: CancellationToken,
-    permit: Option<OwnedSemaphorePermit>,
+    permit: Option<HelloFetchPermit>,
 ) {
     tokio::spawn(async move {
         let _permit = permit;
@@ -840,23 +874,39 @@ impl SyncStateMachine {
         self.stateless_mode || db.has(tipset.parent_state()).unwrap_or(false)
     }
 
+    fn is_on_heaviest_chain(&self, key: &TipsetKey, epoch: ChainEpoch) -> bool {
+        matches!(
+            self.cs.chain_index().tipset_by_height_blocking(
+                epoch,
+                self.cs.heaviest_tipset(),
+                ResolveNullTipset::TakeOlder,
+            ),
+            Ok(Some(ts)) if ts.key() == key
+        )
+    }
+
     fn is_ready_for_validation(&self, tipset: &FullTipset) -> bool {
         if self.stateless_mode || tipset.key() == self.cs.genesis_tipset().key() {
             // Skip validation in stateless mode and for genesis tipset
             true
         } else if let Ok(parent_ts) = load_full_tipset(&self.cs, tipset.parents()) {
             let head_ts = self.cs.heaviest_tipset();
-            // Treat post-head-epoch tipsets as not validated to fix <https://github.com/ChainSafe/forest/issues/5677>
-            // basically, the follow task should always start from the current head which could be manually set
-            // to an old one. When a post-head-epoch tipset is considered validated, it could mess up the state machine
-            // in some edge cases and the node ends up being stuck with ever-empty sync task queue as reported
-            // in <https://github.com/ChainSafe/forest/issues/5679>.
-            if parent_ts.key() == head_ts.key() {
+            // A parent whose blocks all passed validation is ready at any epoch; `ChainSetHead` unmarks
+            // the blocks above a head it moves back.
+            if parent_ts.key() == head_ts.key()
+                || parent_ts
+                    .blocks()
+                    .iter()
+                    .all(|b| self.cs.is_block_validated(b.cid()))
+            {
                 true
             } else if parent_ts.epoch() >= head_ts.epoch() {
+                // Sync must continue from the current head, which `ChainSetHead` may have moved back.
                 false
             } else {
+                // Fetched tipsets are stored before validation and the child picks its own `parent_state`.
                 self.is_parent_validated(tipset)
+                    && self.is_on_heaviest_chain(parent_ts.key(), parent_ts.epoch())
             }
         } else {
             false
@@ -889,12 +939,7 @@ impl SyncStateMachine {
         }
 
         // Skip if tipset is part of the current chain.
-        if let Ok(Some(ts)) = self.cs.chain_index().tipset_by_height_blocking(
-            tipset.epoch(),
-            self.cs.heaviest_tipset(),
-            ResolveNullTipset::TakeOlder,
-        ) && ts.key() == tipset.key()
-        {
+        if self.is_on_heaviest_chain(tipset.key(), tipset.epoch()) {
             return;
         }
 
@@ -991,7 +1036,7 @@ impl SyncStateMachine {
                 error!("Error putting tipset: {e}");
                 return false;
             }
-        } else if let Err(e) = self.cs.set_heaviest_tipset(tipset) {
+        } else if let Err(e) = self.cs.maybe_update_heaviest(tipset) {
             error!("Error setting heaviest tipset: {e}");
             return false;
         }
@@ -1336,6 +1381,37 @@ mod tests {
     use tracing::level_filters::LevelFilter;
     use tracing_subscriber::EnvFilter;
 
+    #[test]
+    fn hello_fetch_limiter_admits_one_fetch_per_peer() {
+        let limiter = Arc::new(HelloFetchLimiter::new(16));
+        let peer = PeerId::random();
+
+        let _held = limiter.try_acquire(peer).unwrap();
+        assert!(limiter.try_acquire(peer).is_none());
+        assert!(limiter.try_acquire(PeerId::random()).is_some());
+    }
+
+    #[test]
+    fn hello_fetch_limiter_frees_peer_when_permit_dropped() {
+        let limiter = Arc::new(HelloFetchLimiter::new(1));
+        let peer = PeerId::random();
+
+        drop(limiter.try_acquire(peer).unwrap());
+        assert!(limiter.try_acquire(peer).is_some());
+    }
+
+    #[test]
+    fn hello_fetch_limiter_rejects_new_peer_at_capacity() {
+        let limiter = Arc::new(HelloFetchLimiter::new(1));
+
+        let held = limiter.try_acquire(PeerId::random()).unwrap();
+        let rejected = PeerId::random();
+        assert!(limiter.try_acquire(rejected).is_none());
+
+        drop(held);
+        assert!(limiter.try_acquire(rejected).is_some());
+    }
+
     fn setup() -> (ChainStore, Chain4U<Arc<MemoryDB>>) {
         // Initialize test logger
         let _ = tracing_subscriber::fmt()
@@ -1520,6 +1596,135 @@ mod tests {
             rx.try_recv().unwrap(),
             (block_cid, BlockValidationOutcome::Rejected)
         );
+    }
+
+    /// Canonical chain `genesis -> a -> b` with `b` as head, plus `p`, a stored sibling of `a`
+    /// that was never validated.
+    fn setup_with_unvalidated_sibling() -> (ChainStore, Chain4U<Arc<MemoryDB>>, CachingBlockHeader)
+    {
+        let (cs, c4u) = setup();
+        let db = cs.db_owned();
+        chain4u! {
+            from [genesis_header] in c4u;
+            [a = dummy_node(&db, 1)] -> [b = dummy_node(&db, 2)]
+        };
+        chain4u! {
+            from [genesis_header] in c4u;
+            [p = dummy_node(&db, 1)]
+        };
+        let _ = a;
+        cs.set_heaviest_tipset(Tipset::from(b.clone())).unwrap();
+        (cs, c4u, p.clone().into())
+    }
+
+    fn task_for_incoming_block(cs: &ChainStore, block: CachingBlockHeader) -> SyncTask {
+        let mut state_machine =
+            SyncStateMachine::new(cs.shallow_clone(), Default::default(), false);
+        state_machine.update(SyncEvent::NewFullTipsets(vec![single_block_tipset(block)]));
+        state_machine.tasks().0.into_iter().next().unwrap()
+    }
+
+    #[test]
+    fn child_of_unvalidated_stored_parent_is_not_validated() {
+        let (cs, c4u, p_header) = setup_with_unvalidated_sibling();
+        let db = cs.db_owned();
+        // The child names a state root the node holds, though it is not the state after `p`.
+        chain4u! { from [p] in c4u; [c = dummy_node(&db, 2)] };
+        assert_eq!(
+            task_for_incoming_block(&cs, c.clone().into()),
+            SyncTask::FetchTipset(TipsetKey::from(nunny::vec![*p_header.cid()]), 2)
+        );
+    }
+
+    #[test]
+    fn child_of_validated_off_chain_parent_is_validated() {
+        let (cs, c4u, p_header) = setup_with_unvalidated_sibling();
+        let db = cs.db_owned();
+        chain4u! { from [p] in c4u; [c = dummy_node(&db, 2)] };
+        cs.mark_block_as_validated(p_header.cid());
+        assert_eq!(
+            task_for_incoming_block(&cs, c.clone().into()),
+            SyncTask::ValidateTipset {
+                tipset: single_block_tipset(c.clone().into()),
+                is_proposed_head: true,
+            }
+        );
+    }
+
+    #[test]
+    fn child_of_validated_parent_at_head_epoch_is_validated() {
+        let (cs, c4u, _) = setup_with_unvalidated_sibling();
+        let db = cs.db_owned();
+        chain4u! { from [a] in c4u; [s = dummy_node(&db, 2)] -> [c = dummy_node(&db, 3)] };
+        cs.mark_block_as_validated(&s.cid());
+        assert_eq!(
+            task_for_incoming_block(&cs, c.clone().into()),
+            SyncTask::ValidateTipset {
+                tipset: single_block_tipset(c.clone().into()),
+                is_proposed_head: true,
+            }
+        );
+    }
+
+    /// Head `b` with weight 2 and its stored sibling `p` with weight `p_weight`, over a state with
+    /// non-zero power so that tipset weights compute.
+    fn setup_weighted_sibling(p_weight: i64) -> (ChainStore, Tipset, FullTipset) {
+        let (cs, c4u) = setup();
+        let db = cs.db_owned();
+        let mut power = fil_actor_power_state::v19::State::new(&db).unwrap();
+        power.total_quality_adj_power = 1.into();
+        let proof = crate::shim::sector::RegisteredPoStProofV4::StackedDRGWindow2KiBV1P1;
+        let info = fil_actor_miner_state::v19::MinerInfo::new(0, 0, vec![], vec![], vec![], proof)
+            .unwrap();
+        let miner = fil_actor_miner_state::v19::State::new(
+            &Default::default(),
+            &db,
+            db.put_cbor_default(&info).unwrap(),
+            0,
+            0,
+        )
+        .unwrap();
+        let state_root = crate::test_utils::miner_and_power_state_root(
+            &db,
+            crate::shim::address::Address::new_id(1000),
+            &miner,
+            &power,
+        );
+        let node = |weight: i64| HeaderBuilder {
+            state_root: state_root.into(),
+            weight: BigInt::from(weight).into(),
+            election_proof: Some(crate::blocks::ElectionProof {
+                win_count: 1,
+                ..Default::default()
+            })
+            .into(),
+            ..Default::default()
+        };
+        chain4u! { from [genesis_header] in c4u; [b = node(2)] };
+        chain4u! { from [genesis_header] in c4u; [p = node(p_weight)] };
+        let head = Tipset::from(b.clone());
+        cs.set_heaviest_tipset(head.clone()).unwrap();
+        (cs, head, single_block_tipset(p.clone().into()))
+    }
+
+    fn mark_validated_off_head(cs: &ChainStore, tipset: FullTipset) {
+        let mut state_machine =
+            SyncStateMachine::new(cs.shallow_clone(), Default::default(), false);
+        assert!(state_machine.try_mark_tipset_as_validated(tipset, false));
+    }
+
+    #[test]
+    fn validated_lighter_tipset_does_not_become_head() {
+        let (cs, head, p) = setup_weighted_sibling(1);
+        mark_validated_off_head(&cs, p);
+        assert_eq!(cs.heaviest_tipset().key(), head.key());
+    }
+
+    #[test]
+    fn validated_heavier_tipset_becomes_head() {
+        let (cs, _, p) = setup_weighted_sibling(3);
+        mark_validated_off_head(&cs, p.clone());
+        assert_eq!(cs.heaviest_tipset().key(), p.key());
     }
 
     #[test]

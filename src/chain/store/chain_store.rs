@@ -449,7 +449,7 @@ impl ChainStore {
     /// Determines if provided tipset is heavier than existing known heaviest
     /// tipset.
     /// Returns whether the heaviest tipset is updated.
-    fn maybe_update_heaviest(&self, ts: Tipset) -> Result<bool, Error> {
+    pub(crate) fn maybe_update_heaviest(&self, ts: Tipset) -> Result<bool, Error> {
         // Calculate heaviest weight before matching to avoid deadlock with mutex
         let heaviest_weight = fil_cns::weight(self.db(), &self.heaviest_tipset())?;
 
@@ -478,8 +478,9 @@ impl ChainStore {
         self.validated_blocks.insert((*cid).into(), ());
     }
 
-    pub fn unmark_block_as_validated(&self, cid: &Cid) {
-        self.validated_blocks.remove(cid);
+    /// Forgets every validated block, so blocks above a rewound head are validated again.
+    pub fn unmark_all_blocks_as_validated(&self) {
+        self.validated_blocks.clear();
     }
 
     /// Retrieves ordered valid messages from a `Tipset`. This will only include

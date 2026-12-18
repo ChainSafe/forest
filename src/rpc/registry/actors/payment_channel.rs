@@ -72,5 +72,8 @@ pub(crate) fn register_actor_methods(
         ActorVersion::V19 => {
             register_payment_channel_methods!(registry, cid, fil_actor_paych_state::v19)
         }
+        ActorVersion::V20 => {
+            register_payment_channel_methods!(registry, cid, fil_actor_paych_state::v20)
+        }
     }
 }

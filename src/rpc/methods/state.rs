@@ -592,6 +592,24 @@ impl RpcMethod<2> for StateLookupRobustAddress {
                     .context("Robust address not found")?;
                     Ok(robust_addr)
                 }
+                init::State::V20(state) => {
+                    let map = fil_actor_init_state::v20::AddressMap::load(
+                        &store,
+                        &state.address_map,
+                        fil_actors_shared::v20::DEFAULT_HAMT_CONFIG,
+                        "address_map",
+                    )
+                    .context("Failed to load address map")?;
+                    map.for_each(|addr, v| {
+                        if *v == id_addr_decoded {
+                            robust_addr = addr.into();
+                            return Ok(());
+                        }
+                        Ok(())
+                    })
+                    .context("Robust address not found")?;
+                    Ok(robust_addr)
+                }
             }
         } else {
             Ok(Address::default())
@@ -1058,6 +1076,10 @@ impl RpcMethod<2> for StateMinerAvailableBalance {
         let actor_balance: TokenAmount = actor.balance.clone().into();
         let (vested, available): (TokenAmount, TokenAmount) = match &state {
             miner::State::V19(s) => (
+                s.check_vested_funds(ctx.db(), ts.epoch())?.into(),
+                s.get_available_balance(&actor_balance.into())?.into(),
+            ),
+            miner::State::V20(s) => (
                 s.check_vested_funds(ctx.db(), ts.epoch())?.into(),
                 s.get_available_balance(&actor_balance.into())?.into(),
             ),
@@ -2510,6 +2532,20 @@ impl StateSectorPreCommitInfo {
                     })
                     .context("failed to iterate over precommitted sectors")
             }
+            miner::State::V20(s) => {
+                let precommitted = fil_actor_miner_state::v20::PreCommitMap::load(
+                    store,
+                    &s.pre_committed_sectors,
+                    fil_actor_miner_state::v20::PRECOMMIT_CONFIG,
+                    "precommits",
+                )?;
+                precommitted
+                    .for_each(|_k, v| {
+                        sectors.push(v.info.sector_number);
+                        Ok(())
+                    })
+                    .context("failed to iterate over precommitted sectors")
+            }
         }?;
 
         Ok(sectors)
@@ -2671,6 +2707,20 @@ impl StateSectorPreCommitInfo {
                     store,
                     &s.pre_committed_sectors,
                     fil_actor_miner_state::v19::PRECOMMIT_CONFIG,
+                    "precommits",
+                )?;
+                precommitted
+                    .for_each(|_k, v| {
+                        infos.push(v.info.clone().into());
+                        Ok(())
+                    })
+                    .context("failed to iterate over precommitted sectors")
+            }
+            miner::State::V20(s) => {
+                let precommitted = fil_actor_miner_state::v20::PreCommitMap::load(
+                    store,
+                    &s.pre_committed_sectors,
+                    fil_actor_miner_state::v20::PRECOMMIT_CONFIG,
                     "precommits",
                 )?;
                 precommitted
@@ -3160,6 +3210,18 @@ impl StateGetAllocations {
                         Ok(())
                     })?;
                 }
+                init::State::V20(s) => {
+                    let map = fil_actor_init_state::v20::AddressMap::load(
+                        store,
+                        &s.address_map,
+                        fil_actors_shared::v20::DEFAULT_HAMT_CONFIG,
+                        "address_map",
+                    )?;
+                    map.for_each(|_k, v| {
+                        addresses.insert(Address::new_id(*v));
+                        Ok(())
+                    })?;
+                }
             };
         }
 
@@ -3353,6 +3415,7 @@ pub struct ForkUpgradeParams {
     upgrade_golden_week_height: ChainEpoch,
     upgrade_fire_horse_height: ChainEpoch,
     upgrade_solstice_height: ChainEpoch,
+    // TODO: Lotus still names the NV30 height as `UpgradeXxHeight`.
     upgrade_xx_height: ChainEpoch,
 }
 
@@ -3404,7 +3467,7 @@ impl TryFrom<&ChainConfig> for ForkUpgradeParams {
             upgrade_golden_week_height: get_height(GoldenWeek)?,
             upgrade_fire_horse_height: get_height(FireHorse)?,
             upgrade_solstice_height: get_height(Solstice)?,
-            upgrade_xx_height: get_height(Xx)?,
+            upgrade_xx_height: get_height(Ponderosa)?,
         })
     }
 }
@@ -3582,9 +3645,11 @@ impl RpcMethod<0> for StateActorInfo {
         let state_tree = StateTree::new_from_tipset(ctx.db(), &ts)?;
         let bundle = state_tree.get_actor_bundle_metadata()?;
         let system_state: system::State = state_tree.get_actor_state()?;
-        let actors = system_state.builtin_actors_cid();
-
-        let current_manifest = BuiltinActorManifest::load_v1_actor_list(ctx.db(), actors)?;
+        // From actors v20 the system state is empty and the manifest hangs off the state root (FIP-0123).
+        let current_manifest = match system_state.builtin_actors_cid() {
+            Some(actors) => BuiltinActorManifest::load_v1_actor_list(ctx.db(), actors)?,
+            None => BuiltinActorManifest::load_from_state_root(ctx.db(), ts.parent_state())?,
+        };
 
         // Sanity check: the command would normally be used only for diagnostics, so we want to be
         // sure the data is consistent.

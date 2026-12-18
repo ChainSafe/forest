@@ -1,6 +1,6 @@
 [package]
 name = "forest-filecoin"
-version = "0.40.0"
+version = "0.41.0"
 authors = ["ChainSafe Systems <info@chainsafe.io>"]
 repository = "https://github.com/ChainSafe/forest"
 edition = "2024"
@@ -75,36 +75,36 @@ ethereum-types = { version = "0.16", features = ["ethbloom"] }
 ez-jsonrpc-types = "0.5"
 # Renamed so direct use fails to compile; go through `crate::utils::encoding::hex`.
 faster-hex-private = { package = "faster-hex", version = "0.10", default-features = false, features = ["std"] }
-fil_actor_account_state = { version = "27.2.0" }
-fil_actor_cron_state = { version = "27.2.0" }
-fil_actor_datacap_state = { version = "27.2.0" }
-fil_actor_eam_state = { version = "27.2.0" }
-fil_actor_ethaccount_state = { version = "27.2.0" }
-fil_actor_evm_state = { version = "27.2.0" }
-fil_actor_init_state = { version = "27.2.0" }
-fil_actor_market_state = { version = "27.2.0" }
-fil_actor_miner_state = { version = "27.2.0" }
-fil_actor_multisig_state = { version = "27.2.0" }
-fil_actor_paych_state = { version = "27.2.0" }
-fil_actor_power_state = { version = "27.2.0" }
-fil_actor_reward_state = { version = "27.2.0" }
-fil_actor_system_state = { version = "27.2.0" }
-fil_actor_verifreg_state = { version = "27.2.0" }
-fil_actors_shared = { version = "27.2.0", features = ["json"] }
+fil_actor_account_state = { version = "28.0.0" }
+fil_actor_cron_state = { version = "28.0.0" }
+fil_actor_datacap_state = { version = "28.0.0" }
+fil_actor_eam_state = { version = "28.0.0" }
+fil_actor_ethaccount_state = { version = "28.0.0" }
+fil_actor_evm_state = { version = "28.0.0" }
+fil_actor_init_state = { version = "28.0.0" }
+fil_actor_market_state = { version = "28.0.0" }
+fil_actor_miner_state = { version = "28.0.0" }
+fil_actor_multisig_state = { version = "28.0.0" }
+fil_actor_paych_state = { version = "28.0.0" }
+fil_actor_power_state = { version = "28.0.0" }
+fil_actor_reward_state = { version = "28.0.0" }
+fil_actor_system_state = { version = "28.0.0" }
+fil_actor_verifreg_state = { version = "28.0.0" }
+fil_actors_shared = { version = "28.0.0", features = ["json"] }
 flate2 = "1"
 flume = { workspace = true }
 fs_extra = "1"
 futures = { workspace = true }
 fvm2 = { package = "fvm", version = "~2.13.0", default-features = false }
 fvm3 = { package = "fvm", version = "~3.15.0", default-features = false }
-fvm4 = { package = "fvm", version = "~4.9.0", default-features = false, features = ["verify-signature"] }
+fvm4 = { package = "fvm", version = "~4.10.0", default-features = false, features = ["verify-signature"] }
 fvm_actor_utils = "15"
 fvm_ipld_blockstore = "0.3.1"
 fvm_ipld_encoding = "0.5.3"
 fvm_ipld_kamt = "0.4.5"
 fvm_shared2 = { package = "fvm_shared", version = "~2.13.0" }
 fvm_shared3 = { package = "fvm_shared", version = "~3.15.0", features = ["proofs"] }
-fvm_shared4 = { package = "fvm_shared", version = "~4.9.0", features = ["proofs"] }
+fvm_shared4 = { package = "fvm_shared", version = "~4.10.0", features = ["proofs"] }
 get-size2 = { workspace = true }
 gethostname = "1"
 git-version = "0.3"
@@ -253,7 +253,7 @@ cs_serde_bytes = "0.12"
 derive-quickcheck-arbitrary = "0.1"
 fickle = "0.3"
 fvm_shared3 = { package = "fvm_shared", version = "~3.15.0", features = ["arb", "proofs", "testing"] }
-fvm_shared4 = { package = "fvm_shared", version = "~4.9.0", features = ["arb", "proofs", "testing"] }
+fvm_shared4 = { package = "fvm_shared", version = "~4.10.0", features = ["arb", "proofs", "testing"] }
 hex = { version = "0.4", features = ["serde"] }
 http-range-header = "0.4"
 insta = { version = "1", features = ["yaml"] }

@@ -173,6 +173,8 @@ SetExtensionLayer → LogLayer → MetricsLayer → RpcHandler
 
 Major RPC namespaces: `auth::`, `chain::`, `state::`, `mpool::`, `eth::`, `net::`, `sync::`, `wallet::`
 
+Add the `RPC` label to pull requests that change those.
+
 ### FVM Integration
 
 **Version Selection**: Network version determines FVM version (`FVM2` for v1-v15, `FVM3` for v16-v20, `FVM4` for v21+)
@@ -227,7 +229,7 @@ Special stores:
 - **Settings Store** - Configuration persistence (chain head, message pool config)
 - **Eth Mappings Store** - ETH ↔ Filecoin address mappings
 - **Indices Store** - Message and event indices
-- **CAR DB** - Snapshot import/export (v1, v2 with F3 data)
+- **CAR DB** - Snapshot import/export (v1, v2 with F3 data), add `Snapshot` label to pull requests changing this
 
 ### Ethereum Compatibility
 

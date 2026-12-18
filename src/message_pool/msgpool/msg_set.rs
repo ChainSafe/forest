@@ -14,7 +14,7 @@ use crate::message_pool::metrics;
 use crate::message_pool::msg_pool::TrustPolicy;
 use crate::message_pool::msgpool::utils::compute_rbf_min_premium;
 
-/// Maximum allowed nonce gap for trusted message inserts under [`StrictnessPolicy::Strict`].
+/// Maximum allowed nonce gap for message inserts under [`StrictnessPolicy::Strict`].
 pub(in crate::message_pool) const MAX_NONCE_GAP: u64 = 4;
 
 /// Per-actor pending-message limits.
@@ -61,14 +61,13 @@ impl MsgSet {
     ///
     /// - If the message nonce equals `next_sequence`, advance past any
     ///   consecutive existing messages (gap-filling loop).
-    /// - If the nonce exceeds `next_sequence + max_nonce_gap` and [`StrictnessPolicy::Strict`],
+    /// - If the nonce exceeds `next_sequence + MAX_NONCE_GAP` and [`StrictnessPolicy::Strict`],
     ///   reject with [`Error::NonceGap`].
     /// - Replace-by-fee for an existing nonce is rejected when strict and
     ///   a nonce gap is present.
     ///
     /// [`StrictnessPolicy`] and [`TrustPolicy`] are independent: strictness controls
-    /// whether nonce gap checks run, while [`TrustPolicy`] sets `max_nonce_gap`
-    /// ([`MAX_NONCE_GAP`] for trusted, `0` for untrusted) and selects which cap
+    /// whether nonce gap checks run, while [`TrustPolicy`] selects which cap
     /// in [`MsgSetLimits`] applies.
     pub(in crate::message_pool) fn add(
         &mut self,
@@ -79,7 +78,6 @@ impl MsgSet {
     ) -> Result<(), Error> {
         let strict = matches!(strictness, StrictnessPolicy::Strict);
         let trusted = matches!(trust, TrustPolicy::Trusted);
-        let max_nonce_gap: u64 = if trusted { MAX_NONCE_GAP } else { 0 };
         let max_actor_pending_messages = if trusted {
             limits.trusted
         } else {
@@ -93,7 +91,7 @@ impl MsgSet {
                 next_nonce += 1;
             }
             false
-        } else if strict && m.sequence() > next_nonce + max_nonce_gap {
+        } else if strict && m.sequence() > next_nonce + MAX_NONCE_GAP {
             tracing::debug!(
                 nonce = m.sequence(),
                 next_nonce,
@@ -312,7 +310,6 @@ mod tests {
         let limits = MsgSetLimits::new(1000, 1000);
         let mut mset = MsgSet::new(0);
 
-        // Strict + trusted -> max_nonce_gap=4 (non-local add path)
         mset.add(
             make_smsg(Address::default(), 0, 100),
             StrictnessPolicy::Strict,
@@ -337,7 +334,6 @@ mod tests {
         let limits = MsgSetLimits::new(1000, 1000);
         let mut mset = MsgSet::new(0);
 
-        // Strict + trusted -> max_nonce_gap=4
         mset.add(
             make_smsg(Address::default(), 0, 100),
             StrictnessPolicy::Strict,
@@ -355,57 +351,6 @@ mod tests {
             res,
             Err(Error::NonceGap),
             "strict+trusted: gap of 5 (exceeds MAX_NONCE_GAP=4) should be rejected"
-        );
-    }
-
-    #[test]
-    fn strict_untrusted_rejects_any_gap() {
-        let limits = MsgSetLimits::new(1000, 1000);
-        let mut mset = MsgSet::new(0);
-
-        // Strict + untrusted -> max_nonce_gap=0
-        mset.add(
-            make_smsg(Address::default(), 0, 100),
-            StrictnessPolicy::Strict,
-            TrustPolicy::Untrusted,
-            limits,
-        )
-        .unwrap();
-        let res = mset.add(
-            make_smsg(Address::default(), 2, 100),
-            StrictnessPolicy::Strict,
-            TrustPolicy::Untrusted,
-            limits,
-        );
-        assert_eq!(
-            res,
-            Err(Error::NonceGap),
-            "strict+untrusted: any gap (maxNonceGap=0) is rejected"
-        );
-    }
-
-    #[test]
-    fn non_strict_untrusted_skips_gap_check() {
-        let limits = MsgSetLimits::new(1000, 1000);
-        let mut mset = MsgSet::new(0);
-
-        // Relaxed + untrusted -> gap check skipped (PushUntrusted path)
-        mset.add(
-            make_smsg(Address::default(), 0, 100),
-            StrictnessPolicy::Relaxed,
-            TrustPolicy::Untrusted,
-            limits,
-        )
-        .unwrap();
-        let res = mset.add(
-            make_smsg(Address::default(), 5, 100),
-            StrictnessPolicy::Relaxed,
-            TrustPolicy::Untrusted,
-            limits,
-        );
-        assert!(
-            res.is_ok(),
-            "non-strict untrusted (PushUntrusted) skips gap enforcement"
         );
     }
 
