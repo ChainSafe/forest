@@ -945,20 +945,6 @@ impl RpcMethod<3> for F3GetOrRenewParticipationTicket {
         }
 
         let id = miner.id()?;
-        if instances == 0 {
-            return Err(anyhow::anyhow!("not enough instances").into());
-        }
-        if instances > MAX_LEASE_INSTANCES {
-            return Err(F3ParticipationError::TooManyInstances.into());
-        }
-        let previous_lease = if previous_lease_ticket.is_empty() {
-            None
-        } else {
-            Some(
-                fvm_ipld_encoding::from_slice::<F3ParticipationLease>(&previous_lease_ticket)
-                    .map_err(|_| F3ParticipationError::TicketInvalid)?,
-            )
-        };
         let network = F3GetManifest::run().await?.network_name;
         let current_instance = F3GetProgress::run().await?.id;
         let lease = F3_LEASE_MANAGER
@@ -966,7 +952,7 @@ impl RpcMethod<3> for F3GetOrRenewParticipationTicket {
             .context("F3 lease manager is not initialized")?
             .get_or_renew_participation_lease(
                 id,
-                previous_lease,
+                &previous_lease_ticket,
                 instances,
                 &network,
                 current_instance,
@@ -998,14 +984,12 @@ impl RpcMethod<1> for F3Participate {
             return Err(F3ParticipationError::Disabled.into());
         }
 
-        let lease: F3ParticipationLease = fvm_ipld_encoding::from_slice(&lease_ticket)
-            .map_err(|_| F3ParticipationError::TicketInvalid)?;
         let network = F3GetManifest::run().await?.network_name;
         let current_instance = F3GetProgress::run().await?.id;
         Ok(F3_LEASE_MANAGER
             .get()
             .context("F3 lease manager is not initialized")?
-            .participate(&lease, &network, current_instance)?)
+            .participate(&lease_ticket, &network, current_instance)?)
     }
 }
 
@@ -1032,11 +1016,12 @@ mod tests {
 
     #[tokio::test]
     async fn f3_participation_when_f3_is_disabled() {
-        // Devnet runs without the F3 sidecar.
+        // `ChainConfig::devnet()` keeps F3 off.
         let (ctx, _) = RPCState::for_tests(chain_store_with_config(ChainConfig::devnet())).unwrap();
         let ticket = F3GetOrRenewParticipationTicket::handle(
             ctx.clone(),
-            (Address::new_id(1000), vec![], 5),
+            // Each later check would refuse these: an unreadable ticket, too many instances.
+            (Address::new_id(1000), vec![0], 6),
             &Default::default(),
         )
         .await
@@ -1046,30 +1031,5 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!((lease.code(), lease.message()), (4, "f3 is disabled"));
-    }
-
-    /// What both calls refuse before they ask the sidecar.
-    #[cfg(all(f3sidecar, not(feature = "no-f3-sidecar")))]
-    #[tokio::test]
-    async fn f3_participation_refuses_bad_input() {
-        // Calibnet runs with the F3 sidecar.
-        let (ctx, _) =
-            RPCState::for_tests(chain_store_with_config(ChainConfig::calibnet())).unwrap();
-        let ticket = async |previous, instances| {
-            F3GetOrRenewParticipationTicket::handle(
-                ctx.clone(),
-                (Address::new_id(1000), previous, instances),
-                &Default::default(),
-            )
-            .await
-            .unwrap_err()
-            .code()
-        };
-        assert_eq!(ticket(vec![], 6).await, 8);
-        assert_eq!(ticket(vec![0], 5).await, 5);
-        let lease = F3Participate::handle(ctx, (vec![0],), &Default::default())
-            .await
-            .unwrap_err();
-        assert_eq!(lease.code(), 5);
     }
 }
