@@ -74,7 +74,7 @@ impl TipsetKey {
     }
 
     /// order-insensitive comparison of the two keys' CIDs
-    /// https://github.com/filecoin-project/lotus/blob/807f1da58602d79b131572bb9299add02be77f13/chain/types/blockheader.go#L153
+    /// <https://github.com/filecoin-project/lotus/blob/807f1da58602d79b131572bb9299add02be77f13/chain/types/blockheader.go#L153>
     pub fn compare_loose(&self, other: &TipsetKey) -> bool {
         self.len() == other.len() && other.iter().all(|c| self.contains(c))
     }
@@ -822,7 +822,7 @@ mod test {
         // same CIDs, any order
         assert!(key(&[a, b]).compare_loose(&key(&[a, b])));
         assert!(key(&[a, b]).compare_loose(&key(&[b, a])));
-        
+
         // different length
         assert!(!key(&[a, b]).compare_loose(&key(&[a, b, c])));
         // same length, different members
