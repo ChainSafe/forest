@@ -172,7 +172,6 @@ pastey = "0.2"
 pathfinding = "4"
 pin-project-lite = "0.2"
 positioned-io = "0.3"
-pretty_assertions = "1"
 prometheus-client = "0.25"
 # Only for `kubert-prometheus-process`, which is still pinned to 0.23. Drop once it publishes a 0.25 build.
 prometheus-client-023 = { package = "prometheus-client", version = "0.23" }
@@ -261,6 +260,7 @@ libp2p-swarm-test = { workspace = true }
 num-bigint = { version = "0.4", features = ['quickcheck'] }
 petgraph = "0.8"
 predicates = "3"
+pretty_assertions = "1"
 quickcheck = "1"
 quickcheck_macros = "1"
 rstest = "0.26"
