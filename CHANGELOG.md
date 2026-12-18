@@ -31,7 +31,7 @@
 
 ### Added
 
-- [#7923](https://github.com/ChainSafe/forest/issues/7923): Methods returning an actor, such as `Filecoin.StateGetActor`, now include its type name in `Type`, and so does `Filecoin.StateReadState`, matching Lotus with NV30. `Type` is empty for actor codes Forest has no bundle for, such as those before actors v8.
+- [#7923](https://github.com/ChainSafe/forest/issues/7923): Methods returning an actor, such as `Filecoin.StateGetActor`, now include its type name in `Type`, and so does `Filecoin.StateReadState`.
 
 - [#7931](https://github.com/ChainSafe/forest/issues/7931): Added support for the NV30 network upgrade on devnets with the `v20.0.0-rc1` actor bundle. Set its height with the `FOREST_PONDEROSA_HEIGHT` environment variable.
 
