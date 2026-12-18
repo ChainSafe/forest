@@ -4,19 +4,24 @@
 //! `Filecoin.StateCall` gas limit parity tests against the Lotus node on the docker devnet. Every
 //! call runs on both nodes, which must agree.
 
+use crate::blocks::{RawBlockHeader, TipsetKey};
 use crate::dev::subcommands::tests_cmd::helpers::*;
 use crate::rpc::eth::types::{EthAddress, EthBytes, EthCallMessage};
 use crate::rpc::prelude::*;
 use crate::rpc::state::ApiInvocResult;
 use crate::rpc::types::ApiTipsetKey;
 use crate::rpc::{Client, Request};
+use crate::shim::address::Address;
 use crate::shim::econ::{BLOCK_GAS_LIMIT, TokenAmount};
 use crate::shim::executor::Receipt;
 use crate::shim::fvm_shared_latest::error::ExitCode;
 use crate::shim::message::Message;
 use anyhow::{Context as _, bail, ensure};
+use fvm_ipld_encoding::RawBytes;
 use jsonrpsee::types::ErrorObjectOwned;
 use libtest_mimic::{Arguments, Trial};
+use nunny::vec as nonempty;
+use std::str::FromStr as _;
 use tokio::sync::OnceCell;
 
 /// `SimpleCoin`, whose `getBalance(address)` reads one storage slot.
@@ -44,6 +49,9 @@ fn tests() -> Vec<Trial> {
         }),
         trial("state_call_charges_no_fees", || {
             block_on(state_call_charges_no_fees())
+        }),
+        trial("time_offset_fault_ignores_parent_order", || {
+            block_on(time_offset_fault_ignores_parent_order())
         }),
     ]
 }
@@ -267,5 +275,83 @@ async fn state_call_charges_no_fees() -> anyhow::Result<()> {
         "expected the fees echoed as given, got {:?}",
         result.msg
     );
+    Ok(())
+}
+
+/// A time-offset fault whose two headers hold the same parents in a different order. Lotus compares
+/// parents ignoring order (`types.CidArrsEqual`), so both nodes must find the fault.
+async fn time_offset_fault_ignores_parent_order() -> anyhow::Result<()> {
+    let (forest, lotus) = (forest_client()?, lotus_client()?);
+    let tipset = common_tipset(&forest, &lotus).await?;
+    let devnet = Devnet {
+        forest,
+        lotus,
+        tipset,
+    };
+
+    let head = devnet
+        .forest
+        .call(ChainGetTipSet::request((devnet.tipset.clone(),))?)
+        .await?;
+    let tipset = devnet
+        .forest
+        .call(ChainGetTipSetByHeight::request((
+            head.epoch() - 5,
+            devnet.tipset.clone(),
+        ))?)
+        .await?;
+
+    let miner = Address::new_id(1000);
+    let worker = devnet
+        .forest
+        .call(StateMinerInfo::request((
+            miner,
+            ApiTipsetKey(Some(tipset.key().clone())),
+        ))?)
+        .await?
+        .worker;
+    let header = tipset
+        .block_headers()
+        .iter()
+        .find(|h| h.miner_address == miner)
+        .context("no block by t01000 in the chosen tipset")?;
+
+    let (a, b) = (*header.parents.to_cids().first(), *header.cid());
+    let signed = |parents: TipsetKey, epoch_offset: i64| {
+        let mut raw: RawBlockHeader = header.clone().into_raw();
+        raw.parents = parents;
+        raw.epoch += epoch_offset;
+        let forest = &devnet.forest;
+        async move {
+            let sig = forest
+                .call(WalletSign::request((worker, raw.signing_bytes()?))?)
+                .await?;
+            raw.signature = Some(sig);
+            anyhow::Ok(fvm_ipld_encoding::to_vec(&raw)?)
+        }
+    };
+    let h1 = signed(nonempty![a, b].into(), 0).await?;
+    let h2_swapped = signed(nonempty![b, a].into(), 1).await?;
+
+    let reporter = Address::from_str(&FOREST_TEST_PRELOADED_ADDRESS)
+        .context("parsing FOREST_TEST_PRELOADED_ADDRESS")?;
+    let report = |header2: Vec<u8>| -> anyhow::Result<Message> {
+        let params = fil_actor_miner_state::v19::ReportConsensusFaultParams {
+            header1: h1.clone(),
+            header2,
+            header_extra: vec![],
+        };
+        Ok(Message::builder()
+            .from(reporter)
+            .to(miner)
+            .method_num(fil_actor_miner_state::v19::Method::ReportConsensusFault as u64)
+            .params(RawBytes::serialize(&params)?)
+            .build())
+    };
+
+    devnet
+        .expect(report(h2_swapped)?, ExitCode::OK)
+        .await
+        .context("parents in swapped order")?;
     Ok(())
 }

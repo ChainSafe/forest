@@ -73,6 +73,12 @@ impl TipsetKey {
         self.0.clone().into_cids()
     }
 
+    /// order-insensitive comparison of the two keys' CIDs
+    /// <https://github.com/filecoin-project/lotus/blob/807f1da58602d79b131572bb9299add02be77f13/chain/types/blockheader.go#L153>
+    pub fn compare_loose(&self, other: &TipsetKey) -> bool {
+        self.len() == other.len() && other.iter().all(|c| self.contains(c))
+    }
+
     /// Terse representation of the tipset key.
     /// `bafy2bzaceaqrqoasufr7gdwrbhvlfy2xmc4e5sdzekjgyha2kldxigu73gilo`
     /// becomes `eaq...ilo`. The `bafy2bzac` prefix is removed.
@@ -805,6 +811,24 @@ mod test {
             serde_json::to_string_pretty(&known).unwrap() + "\n",
             KnownBlocks::BUNDLED
         );
+    }
+
+    #[test]
+    fn compare_loose_ignores_order() {
+        let cid = |n: u8| Cid::new_v1(DAG_CBOR, MultihashCode::Blake2b256.digest(&[n]));
+        let (a, b, c) = (cid(1), cid(2), cid(3));
+        let key = |cids: &[Cid]| TipsetKey::from(NonEmpty::new(cids.to_vec()).unwrap());
+
+        // same CIDs, any order
+        assert!(key(&[a, b]).compare_loose(&key(&[a, b])));
+        assert!(key(&[a, b]).compare_loose(&key(&[b, a])));
+
+        // different length
+        assert!(!key(&[a, b]).compare_loose(&key(&[a, b, c])));
+        // same length, different members
+        assert!(!key(&[a, b]).compare_loose(&key(&[a, c])));
+        // Lotus parity: set-based, so a different multiset over the same set still matches.
+        assert!(key(&[a, a, b]).compare_loose(&key(&[a, b, b])));
     }
 
     pub fn mock_block(id: u64, weight: u64, ticket_sequence: u64) -> CachingBlockHeader {
