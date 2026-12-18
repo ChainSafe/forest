@@ -92,7 +92,7 @@ where
             ]
         }
         NetworkChain::Butterflynet => {
-            vec![(Height::Solstice, Some(nv29::run_migration::<DB>))]
+            vec![(Height::Ponderosa, Some(nv30::run_migration::<DB>))]
         }
         NetworkChain::Devnet(_) => {
             vec![

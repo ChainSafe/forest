@@ -548,10 +548,10 @@ async fn initial_pledge_collateral_is_retired_from_nv29(#[case] config: ChainCon
     );
 }
 
+/// Butterflynet is absent because its genesis is already at NV29: it has no epoch to answer at.
 #[rstest]
 #[case::mainnet(ChainConfig::mainnet())]
 #[case::calibnet(ChainConfig::calibnet())]
-#[case::butterflynet(ChainConfig::butterflynet())]
 #[case::devnet(ChainConfig::devnet())]
 #[tokio::test]
 async fn initial_pledge_collateral_answers_until_nv29(#[case] config: ChainConfig) {
