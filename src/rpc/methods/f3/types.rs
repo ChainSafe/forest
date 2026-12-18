@@ -6,7 +6,7 @@ use crate::shim::state_tree::ActorID;
 use crate::{
     blocks::{Tipset, TipsetKey},
     lotus_json::{HasLotusJson, LotusJson, base64_standard, lotus_json_with_self},
-    networks::NetworkChain,
+    rpc::error::RpcErrorData,
     shim::{executor::Receipt, fvm_shared_latest::bigint::bigint_ser},
     utils::encoding::serde_byte_array,
 };
@@ -24,7 +24,7 @@ use serde_with::{DisplayFromStr, serde_as};
 use std::io::Read as _;
 use std::{cmp::Ordering, time::Duration};
 
-const MAX_LEASE_INSTANCES: u64 = 5;
+pub(super) const MAX_LEASE_INSTANCES: u64 = 5;
 
 /// TipSetKey is the canonically ordered concatenation of the block CIDs in a tipset.
 #[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -558,6 +558,32 @@ impl From<&F3ParticipationLease> for F3Participant {
     }
 }
 
+/// F3 participation failures, with the codes and messages of their Lotus counterparts
+/// (<https://github.com/filecoin-project/lotus/blob/v1.38.1/api/api_errors.go#L21-L34>, where
+/// go-jsonrpc's `FirstUserCode` is 2); lotus-miner branches on the codes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[repr(i32)]
+pub enum F3ParticipationError {
+    #[error("f3 is disabled")]
+    Disabled = 4,
+    #[error("ticket is not valid")]
+    TicketInvalid = 5,
+    #[error("ticket has expired")]
+    TicketExpired = 6,
+    #[error("issuer does not match current node")]
+    IssuerMismatch = 7,
+    #[error("requested instance count too high")]
+    TooManyInstances = 8,
+    #[error("ticket starts before existing lease")]
+    TicketStartBeforeExisting = 9,
+}
+
+impl RpcErrorData for F3ParticipationError {
+    fn error_code(&self) -> Option<i32> {
+        Some(*self as i32)
+    }
+}
+
 /// defines the lease granted to a storage provider for
 /// participating in F3 consensus, detailing the session identifier, issuer,
 /// subject, and the expiration instance.
@@ -565,8 +591,7 @@ impl From<&F3ParticipationLease> for F3Participant {
 #[serde(rename_all = "PascalCase")]
 pub struct ApiF3ParticipationLease {
     /// the name of the network this lease belongs to.
-    #[schemars(with = "String")]
-    pub network: NetworkChain,
+    pub network: String,
     /// the identity of the node that issued the lease.
     #[schemars(with = "String")]
     pub issuer: PeerId,
@@ -583,8 +608,7 @@ pub struct ApiF3ParticipationLease {
 #[derive(PartialEq, Debug, Clone, Serialize_tuple, Deserialize_tuple)]
 #[serde(rename_all = "PascalCase")]
 pub struct F3ParticipationLease {
-    #[serde_as(as = "DisplayFromStr")]
-    pub network: NetworkChain,
+    pub network: String,
     #[serde_as(as = "DisplayFromStr")]
     pub issuer: PeerId,
     pub miner_id: u64,
@@ -597,7 +621,23 @@ impl HasLotusJson for F3ParticipationLease {
 
     #[cfg(test)]
     fn snapshots() -> Vec<(serde_json::Value, Self)> {
-        vec![]
+        vec![(
+            serde_json::json!({
+                "Network": "calibrationnet2",
+                "Issuer": "12D3KooWJWEqg4KqzqABLyM21KAmaJc3jtPsXBk6bM6Yr7PKHg3K",
+                "MinerID": 1000,
+                "FromInstance": 10,
+                "ValidityTerm": 5,
+            }),
+            Self {
+                network: "calibrationnet2".into(),
+                issuer: PeerId::from_str("12D3KooWJWEqg4KqzqABLyM21KAmaJc3jtPsXBk6bM6Yr7PKHg3K")
+                    .unwrap(),
+                miner_id: 1000,
+                from_instance: 10,
+                validity_term: 5,
+            },
+        )]
     }
 
     fn into_lotus_json(self) -> Self::LotusJson {
@@ -636,49 +676,41 @@ impl HasLotusJson for F3ParticipationLease {
 }
 
 impl F3ParticipationLease {
+    /// Checks the lease against the F3 manifest's network name, the current instance and this
+    /// node's identity.
     pub fn validate(
         &self,
-        network: &NetworkChain,
+        network: &str,
         issuer: &PeerId,
         current_instance: u64,
-    ) -> anyhow::Result<()> {
-        anyhow::ensure!(
-            &self.network == network,
-            "the ticket was not issued for the current network"
-        );
-        anyhow::ensure!(
-            &self.issuer == issuer,
-            "the ticket was not issued by the current node"
-        );
-        anyhow::ensure!(
-            self.validity_term <= MAX_LEASE_INSTANCES,
-            "validity_term is too large"
-        );
+    ) -> Result<(), F3ParticipationError> {
         // The ticket carries no signature. Lotus wraps here instead:
         // <https://github.com/filecoin-project/lotus/blob/v1.35.1/api/api_full.go#L1082>
-        let to_instance = self
+        let expired = self
             .from_instance
             .checked_add(self.validity_term)
-            .context("the ticket instance range is out of bounds")?;
-        anyhow::ensure!(
-            current_instance <= to_instance,
-            "the ticket has been expired"
-        );
-        Ok(())
+            .is_none_or(|to_instance| current_instance > to_instance);
+        if self.network != network || expired {
+            Err(F3ParticipationError::TicketExpired)
+        } else if &self.issuer != issuer {
+            Err(F3ParticipationError::IssuerMismatch)
+        } else if self.validity_term > MAX_LEASE_INSTANCES {
+            Err(F3ParticipationError::TooManyInstances)
+        } else {
+            Ok(())
+        }
     }
 }
 
 #[derive(Debug)]
 pub struct F3LeaseManager {
-    network: NetworkChain,
     peer_id: PeerId,
     leases: RwLock<HashMap<u64, F3ParticipationLease>>,
 }
 
 impl F3LeaseManager {
-    pub fn new(network: NetworkChain, peer_id: PeerId) -> Self {
+    pub fn new(peer_id: PeerId) -> Self {
         Self {
-            network,
             peer_id,
             leases: Default::default(),
         }
@@ -701,73 +733,82 @@ impl F3LeaseManager {
             .collect()
     }
 
-    pub async fn get_or_renew_participation_lease(
+    /// Returns a lease for miner `id` valid for `instances` instances from `current_instance`.
+    ///
+    /// # Errors
+    ///
+    /// [`F3ParticipationError::IssuerMismatch`] when `previous_lease` is still live and was
+    /// issued by another node.
+    pub fn get_or_renew_participation_lease(
         &self,
         id: u64,
         previous_lease: Option<F3ParticipationLease>,
         instances: u64,
-    ) -> anyhow::Result<F3ParticipationLease> {
-        anyhow::ensure!(instances > 0, "instances should be positive");
-        anyhow::ensure!(
-            instances <= MAX_LEASE_INSTANCES,
-            "instances {instances} exceeds the maximum allowed value {MAX_LEASE_INSTANCES}"
-        );
-
-        let current_instance = super::F3GetProgress::run().await?.id;
-        if let Some(previous_lease) = previous_lease {
-            // A previous ticket is present. To avoid overlapping lease across multiple
-            // instances for the same participant check its validity and only proceed to
-            // issue a new ticket if: it is issued by this node for the same network.
-            anyhow::ensure!(
-                self.network == previous_lease.network,
-                "the previous lease was issued for a different network"
-            );
-            anyhow::ensure!(
-                self.peer_id == previous_lease.issuer,
-                "the previous lease was not issued by this node"
-            );
+        network: &str,
+        current_instance: u64,
+    ) -> Result<F3ParticipationLease, F3ParticipationError> {
+        // Like Lotus, refuse to renew only a live lease issued by another node, so a miner never
+        // holds live leases on two nodes:
+        // <https://github.com/filecoin-project/lotus/blob/v1.38.1/chain/lf3/participation_lease.go#L52-L84>
+        if let Some(previous_lease) = previous_lease
+            && let Err(F3ParticipationError::IssuerMismatch) =
+                previous_lease.validate(network, &self.peer_id, current_instance)
+        {
+            return Err(F3ParticipationError::IssuerMismatch);
         }
-
-        Ok(self.new_participation_lease(id, current_instance, instances))
+        Ok(self.new_participation_lease(network, id, current_instance, instances))
     }
 
     fn new_participation_lease(
         &self,
+        network: &str,
         participant: u64,
         from_instance: u64,
         instances: u64,
     ) -> F3ParticipationLease {
         F3ParticipationLease {
             issuer: self.peer_id,
-            network: self.network.clone(),
+            network: network.to_owned(),
             miner_id: participant,
             from_instance,
             validity_term: instances,
         }
     }
 
+    /// Records the lease and returns it rebased to `current_instance`, so the miner renews it
+    /// before it expires.
+    /// # Errors
+    ///
+    /// A [`F3ParticipationError`] when the lease fails [`F3ParticipationLease::validate`] or
+    /// starts before the miner's existing lease on the same network.
     pub fn participate(
         &self,
         lease: &F3ParticipationLease,
+        network: &str,
         current_instance: u64,
-    ) -> anyhow::Result<()> {
-        lease.validate(&self.network, &self.peer_id, current_instance)?;
-        if let Some(old_lease) = self.leases.read().get(&lease.miner_id) {
-            // This should never happen, adding this check just for logic completeness.
-            anyhow::ensure!(
-                old_lease.network == lease.network && old_lease.issuer == lease.issuer,
-                "network or issuer mismatch"
-            );
-            // For safety, strictly require lease start instance to never decrease.
-            anyhow::ensure!(
-                lease.from_instance >= old_lease.from_instance,
-                "the from instance should never decrease"
-            );
+    ) -> Result<F3ParticipationLease, F3ParticipationError> {
+        lease.validate(network, &self.peer_id, current_instance)?;
+        // One guard for the check and the insert, so concurrent calls cannot both pass it.
+        let mut leases = self.leases.write();
+        if let Some(old_lease) = leases.get(&lease.miner_id) {
+            // For safety, strictly require lease start instance to never decrease:
+            // <https://github.com/filecoin-project/lotus/blob/v1.38.1/chain/lf3/participation_lease.go#L105-L108>
+            if old_lease.network == lease.network && old_lease.from_instance > lease.from_instance {
+                return Err(F3ParticipationError::TicketStartBeforeExisting);
+            }
         } else {
             tracing::info!("started participating in F3 for miner {}", lease.miner_id);
         }
-        self.leases.write().insert(lease.miner_id, lease.clone());
-        Ok(())
+        leases.insert(lease.miner_id, lease.clone());
+        Ok(F3ParticipationLease {
+            // `validate` rules out an overflowing or already passed end instance. The cap matters on a
+            // node whose F3 store was wiped, which is behind its own ticket: lotus-miner sleeps for as
+            // long as the term says.
+            validity_term: (lease.from_instance + lease.validity_term - current_instance)
+                .min(lease.validity_term),
+            from_instance: current_instance,
+            ..lease.clone()
+        })
     }
 }
 
@@ -777,6 +818,9 @@ mod tests {
     use crate::utils::encoding::hex;
     use base64::prelude::*;
     use rstest::rstest;
+
+    /// `NetworkName` in `f3-sidecar/f3manifest_calibnet.json`.
+    const NETWORK: &str = "calibrationnet2";
 
     #[test]
     fn snapshots_f3_power_entry() {
@@ -794,7 +838,7 @@ mod tests {
         assert_eq!(
             lease,
             F3ParticipationLease {
-                network: NetworkChain::Calibnet,
+                network: "calibrationnet".into(),
                 issuer: PeerId::from_str("12D3KooWJWEqg4KqzqABLyM21KAmaJc3jtPsXBk6bM6Yr7PKHg3K")
                     .unwrap(),
                 miner_id: 1000,
@@ -807,7 +851,7 @@ mod tests {
     #[test]
     fn f3_participation_lease_ticket_serde_roundtrip() {
         let lease = F3ParticipationLease {
-            network: NetworkChain::Calibnet,
+            network: NETWORK.into(),
             issuer: PeerId::from_str("12D3KooWJWEqg4KqzqABLyM21KAmaJc3jtPsXBk6bM6Yr7PKHg3K")
                 .unwrap(),
             miner_id: 1000,
@@ -821,53 +865,60 @@ mod tests {
 
     #[rstest]
     // Overflowing expiry instance.
-    #[case(u64::MAX, 1, false)]
+    #[case(u64::MAX, 1, Err(F3ParticipationError::TicketExpired))]
     // Beyond `MAX_LEASE_INSTANCES`, which is 5.
-    #[case(0, 6, false)]
-    #[case(0, 5, true)]
+    #[case(0, 6, Err(F3ParticipationError::TooManyInstances))]
+    #[case(0, 5, Ok(()))]
     fn f3_participation_lease_validate_bounds_instances(
         #[case] from_instance: u64,
         #[case] validity_term: u64,
-        #[case] accepted: bool,
+        #[case] expected: Result<(), F3ParticipationError>,
     ) {
-        let network = NetworkChain::Calibnet;
         let issuer = PeerId::random();
         let lease = F3ParticipationLease {
-            network: network.clone(),
+            network: NETWORK.into(),
             issuer,
             miner_id: 1000,
             from_instance,
             validity_term,
         };
-        assert_eq!(lease.validate(&network, &issuer, 1).is_ok(), accepted);
+        assert_eq!(lease.validate(NETWORK, &issuer, 1), expected);
     }
 
     #[test]
     fn f3_lease_manager_tests() {
-        let network = NetworkChain::Calibnet;
         let peer_id = PeerId::random();
         let miner = 1000;
 
-        let lm = F3LeaseManager::new(network, peer_id);
+        let lm = F3LeaseManager::new(peer_id);
 
-        let lease = lm.new_participation_lease(miner, 10, 2);
-        assert!(
-            lm.participate(&lease, 13).is_err(),
+        let lease = lm.new_participation_lease(NETWORK, miner, 10, 2);
+        assert_eq!(
+            lm.participate(&lease, NETWORK, 13),
+            Err(F3ParticipationError::TicketExpired),
             "lease should be invalid when the current instance is 13"
         );
 
         // participate
-        lm.participate(&lease, 11).unwrap();
+        lm.participate(&lease, NETWORK, 11).unwrap();
 
-        assert!(
-            lm.participate(&lm.new_participation_lease(miner, 9, 2), 12)
-                .is_err(),
+        assert_eq!(
+            lm.participate(
+                &lm.new_participation_lease(NETWORK, miner, 9, 3), // live until 9 + 3 = 12
+                NETWORK,
+                12
+            ),
+            Err(F3ParticipationError::TicketStartBeforeExisting),
             "from instance should never decrease"
         );
 
         // renew
-        lm.participate(&lm.new_participation_lease(miner, 12, 4), 12)
-            .unwrap();
+        lm.participate(
+            &lm.new_participation_lease(NETWORK, miner, 12, 4),
+            NETWORK,
+            12,
+        )
+        .unwrap();
 
         // The lease should be active at instance 13
         let active_participants = lm.get_active_participants(13);
@@ -876,6 +927,85 @@ mod tests {
         // The lease should be expired at instance 17
         let active_participants = lm.get_active_participants(17);
         assert!(!active_participants.contains_key(&miner));
+    }
+
+    #[test]
+    fn f3_participation_lease_snapshots() {
+        crate::lotus_json::assert_all_snapshots::<F3ParticipationLease>();
+    }
+
+    /// lotus-miner renews once the returned lease has two instances left
+    #[test]
+    fn f3_participate_rebases_lease() {
+        let lm = F3LeaseManager::new(PeerId::random());
+        let lease = lm.new_participation_lease(NETWORK, 1000, 10, 5);
+        let rebased = lm.participate(&lease, NETWORK, 12).unwrap();
+        assert_eq!((rebased.from_instance, rebased.validity_term), (12, 3)); // 10 + 5 - 12
+        let rebased = lm.participate(&lease, NETWORK, 14).unwrap();
+        assert_eq!((rebased.from_instance, rebased.validity_term), (14, 1)); // 10 + 5 - 14
+        // Never more than the ticket granted, also when the node is behind it.
+        let rebased = lm.participate(&lease, NETWORK, 0).unwrap();
+        assert_eq!((rebased.from_instance, rebased.validity_term), (0, 5));
+    }
+
+    #[rstest]
+    #[case(F3ParticipationError::Disabled, 4)]
+    #[case(F3ParticipationError::TicketInvalid, 5)]
+    #[case(F3ParticipationError::TicketExpired, 6)]
+    #[case(F3ParticipationError::IssuerMismatch, 7)]
+    #[case(F3ParticipationError::TooManyInstances, 8)]
+    #[case(F3ParticipationError::TicketStartBeforeExisting, 9)]
+    fn f3_participation_error_codes(#[case] error: F3ParticipationError, #[case] code: i32) {
+        assert_eq!(crate::rpc::ServerError::from(error).code(), code);
+    }
+
+    #[test]
+    fn f3_participate_failures() {
+        let lm = F3LeaseManager::new(PeerId::random());
+        let lease = lm.new_participation_lease(NETWORK, 1000, 10, 5);
+        // A lease for another F3 network reads as expired.
+        assert_eq!(
+            lm.participate(&lease, "calibrationnet", 12),
+            Err(F3ParticipationError::TicketExpired)
+        );
+        assert_eq!(
+            F3LeaseManager::new(PeerId::random()).participate(&lease, NETWORK, 12),
+            Err(F3ParticipationError::IssuerMismatch)
+        );
+    }
+
+    #[test]
+    fn f3_renew_participation_lease() {
+        let lm = F3LeaseManager::new(PeerId::random());
+        let foreign =
+            F3LeaseManager::new(PeerId::random()).new_participation_lease(NETWORK, 1000, 10, 5);
+        let renew = |current_network, current_instance| {
+            lm.get_or_renew_participation_lease(
+                1000,
+                Some(foreign.clone()),
+                5,
+                current_network,
+                current_instance,
+            )
+        };
+        assert_eq!(
+            renew(NETWORK, 12),
+            Err(F3ParticipationError::IssuerMismatch)
+        );
+        // Expired, or issued for another F3 network.
+        assert_eq!(renew(NETWORK, 16).unwrap().from_instance, 16);
+        assert_eq!(
+            renew("calibrationnet", 12).unwrap().network,
+            "calibrationnet"
+        );
+        // Still live and issued by this node.
+        let own = lm.new_participation_lease(NETWORK, 1000, 10, 5);
+        assert_eq!(
+            lm.get_or_renew_participation_lease(1000, Some(own), 5, NETWORK, 12)
+                .unwrap()
+                .from_instance,
+            12
+        );
     }
 
     #[test]

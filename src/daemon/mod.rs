@@ -668,10 +668,7 @@ fn maybe_start_f3_service(opts: &CliOpts, config: &Config, ctx: &AppContext) -> 
         let admin_jwt = ctx.admin_jwt.clone();
         tokio::task::spawn_blocking({
             crate::rpc::f3::F3_LEASE_MANAGER
-                .set(crate::rpc::f3::F3LeaseManager::new(
-                    state_manager.chain_config().network.clone(),
-                    p2p_peer_id,
-                ))
+                .set(crate::rpc::f3::F3LeaseManager::new(p2p_peer_id))
                 .expect("F3 lease manager should not have been initialized before");
             let chain_config = state_manager.chain_config().clone();
             let f3_root = crate::f3::get_f3_root(config);
