@@ -286,8 +286,8 @@ filecoin_statedecodeparams_1753985928338431.rpcsnap.json.zst
 filecoin_statedecodeparams_1754059748144675.rpcsnap.json.zst
 filecoin_statedecodeparams_1754059748147929.rpcsnap.json.zst
 filecoin_statedecodeparams_1754059748148210.rpcsnap.json.zst
-filecoin_stategetactor_1797586187236068.rpcsnap.json.zst
-filecoin_stategetactor_1797586187236069.rpcsnap.json.zst
+filecoin_stategetactor_1797586187236068.rpcsnap.json.zst # system
+filecoin_stategetactor_1797586187236069.rpcsnap.json.zst # system, v2 tipset selector
 filecoin_stategetallallocations_1733735079961566.rpcsnap.json.zst
 filecoin_stategetallclaims_1733735080472880.rpcsnap.json.zst
 filecoin_stategetallocation_1733735082114977.rpcsnap.json.zst
@@ -332,20 +332,20 @@ filecoin_stateminersectorcount_1737022538685937.rpcsnap.json.zst
 filecoin_stateminersectors_1743095345529547.rpcsnap.json.zst
 filecoin_statenetworkname_1737546933390169.rpcsnap.json.zst
 filecoin_statenetworkversion_1737546933390184.rpcsnap.json.zst
-filecoin_statereadstate_1797586187236070.rpcsnap.json.zst
-filecoin_statereadstate_1797586187236071.rpcsnap.json.zst
-filecoin_statereadstate_1797586187236072.rpcsnap.json.zst
-filecoin_statereadstate_1797586187236073.rpcsnap.json.zst
-filecoin_statereadstate_1797586187236074.rpcsnap.json.zst
-filecoin_statereadstate_1797586187236075.rpcsnap.json.zst
-filecoin_statereadstate_1797586187236076.rpcsnap.json.zst
-filecoin_statereadstate_1797586187236077.rpcsnap.json.zst
-filecoin_statereadstate_1797586187236078.rpcsnap.json.zst
-filecoin_statereadstate_1797586187236079.rpcsnap.json.zst
-filecoin_statereadstate_1797586187236080.rpcsnap.json.zst
-filecoin_statereadstate_1797586187236081.rpcsnap.json.zst
-filecoin_statereadstate_1797586187236082.rpcsnap.json.zst
-filecoin_statereadstate_1797586187236083.rpcsnap.json.zst
+filecoin_statereadstate_1797586187236070.rpcsnap.json.zst # system, null tipset key
+filecoin_statereadstate_1797586187236071.rpcsnap.json.zst # system
+filecoin_statereadstate_1797586187236072.rpcsnap.json.zst # cron
+filecoin_statereadstate_1797586187236073.rpcsnap.json.zst # storagemarket
+filecoin_statereadstate_1797586187236074.rpcsnap.json.zst # account
+filecoin_statereadstate_1797586187236075.rpcsnap.json.zst # storageminer
+filecoin_statereadstate_1797586187236076.rpcsnap.json.zst # evm
+filecoin_statereadstate_1797586187236077.rpcsnap.json.zst # init
+filecoin_statereadstate_1797586187236078.rpcsnap.json.zst # storagepower
+filecoin_statereadstate_1797586187236079.rpcsnap.json.zst # reward
+filecoin_statereadstate_1797586187236080.rpcsnap.json.zst # multisig
+filecoin_statereadstate_1797586187236081.rpcsnap.json.zst # verifiedregistry
+filecoin_statereadstate_1797586187236082.rpcsnap.json.zst # paymentchannel
+filecoin_statereadstate_1797586187236083.rpcsnap.json.zst # datacap
 filecoin_statereplay_1797586187236084.rpcsnap.json.zst
 filecoin_staterewarddistribution_1791288017243401.rpcsnap.json.zst
 filecoin_statesearchmsg_1795428449341580.rpcsnap.json.zst
