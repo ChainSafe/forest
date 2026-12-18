@@ -37,6 +37,8 @@
 
 ### Fixed
 
+- [#7847](https://github.com/ChainSafe/forest/issues/7847): `Filecoin.F3GetOrRenewParticipationTicket` and `Filecoin.F3Participate` now answer like Lotus, so lotus-miner keeps its F3 participation lease and renews it in time.
+
 ## Forest v0.41.0 "Amina"
 
 Non-mandatory release for all operators. This release focuses on hardening the node's networking and RPC capabilities, including stricter validations; check the changelog carefully before upgrading.
