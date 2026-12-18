@@ -423,10 +423,11 @@ impl ApiCommands {
             }
             Self::Test { files } => {
                 crate::utils::proofs_api::ensure_default_proof_params_downloaded().await?;
-                for path in files {
+                let mut failed = 0;
+                for path in &files {
                     print!("Running RPC test with snapshot {} ...", path.display());
                     let start = Instant::now();
-                    match test_snapshot::run_test_from_snapshot(&path).await {
+                    match test_snapshot::run_test_from_snapshot(path).await {
                         Ok(_) => {
                             println!(
                                 "  succeeded, took {}.",
@@ -434,10 +435,16 @@ impl ApiCommands {
                             );
                         }
                         Err(e) => {
+                            failed += 1;
                             println!(" Failed: {e:#}");
                         }
                     };
                 }
+                anyhow::ensure!(
+                    failed == 0,
+                    "{failed} of {} RPC snapshot tests failed",
+                    files.len()
+                );
             }
             Self::TestStateful {
                 to,

@@ -127,37 +127,31 @@ fn filter_out_fields(value: &mut serde_json::Value, fields: &[&str]) {
     }
 }
 
-/// Above this many `{:#?}` lines a failure reports only the first differing line, as the `pretty_assertions` diff needs memory quadratic in the line count.
-const MAX_PRETTY_DIFF_LINES: usize = 10_000;
-
-fn assert_same_response(
+fn ensure_same_response(
     result: &Result<serde_json::Value, String>,
     expected: &Result<serde_json::Value, String>,
-) {
-    if result == expected {
-        return;
-    }
-    let (left, right) = (format!("{result:#?}"), format!("{expected:#?}"));
-    if left.lines().count().max(right.lines().count()) <= MAX_PRETTY_DIFF_LINES {
-        pretty_assertions::assert_eq!(result, expected);
-    }
-    let (line, left, right) = first_differing_line(&left, &right).unwrap_or_default();
-    panic!(
-        "response differs from the snapshot, first at line {line}:\n  left:  {left}\n  right: {right}"
+) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        result == expected,
+        "response differs from the snapshot:\n{}",
+        describe_mismatch(result, expected)
     );
+    Ok(())
 }
 
-fn first_differing_line<'a>(left: &'a str, right: &'a str) -> Option<(usize, &'a str, &'a str)> {
-    use itertools::EitherOrBoth::{Both, Left, Right};
-    left.lines()
-        .zip_longest(right.lines())
-        .enumerate()
-        .find_map(|(i, pair)| match pair {
-            Both(l, r) if l == r => None,
-            Both(l, r) => Some((i + 1, l, r)),
-            Left(l) => Some((i + 1, l, "")),
-            Right(r) => Some((i + 1, "", r)),
-        })
+fn describe_mismatch(
+    result: &Result<serde_json::Value, String>,
+    expected: &Result<serde_json::Value, String>,
+) -> String {
+    let (result, expected) = (format!("{result:#?}"), format!("{expected:#?}"));
+    similar::TextDiff::configure()
+        // Past the deadline the diff stays correct but is no longer minimal.
+        .timeout(std::time::Duration::from_secs(10))
+        .diff_lines(&result, &expected)
+        .unified_diff()
+        .header("result", "snapshot")
+        .missing_newline_hint(false)
+        .to_string()
 }
 
 pub async fn run_test_from_snapshot(path: &Path) -> anyhow::Result<()> {
@@ -236,7 +230,7 @@ pub async fn run_test_from_snapshot(path: &Path) -> anyhow::Result<()> {
                 if let Ok(v) = expected.as_mut() {
                     filter_out_fields(v, fields);
                 }
-                assert_same_response(&result, &expected);
+                ensure_same_response(&result, &expected)?;
                 run = true;
             }
         };
@@ -244,7 +238,7 @@ pub async fn run_test_from_snapshot(path: &Path) -> anyhow::Result<()> {
 
     crate::for_each_rpc_method!(run_test);
 
-    assert!(run, "RPC method {method_name} not found");
+    anyhow::ensure!(run, "RPC method {method_name} not found");
 
     Ok(())
 }
@@ -450,15 +444,10 @@ mod tests {
     }
 
     #[test]
-    fn first_differing_line_finds_changed_line() {
+    fn describe_mismatch_labels_sides() {
         assert_eq!(
-            first_differing_line("a\nb\nc", "a\nx\nc"),
-            Some((2, "b", "x"))
+            describe_mismatch(&Ok(serde_json::json!(1)), &Ok(serde_json::json!(2))),
+            "--- result\n+++ snapshot\n@@ -1,3 +1,3 @@\n Ok(\n-    Number(1),\n+    Number(2),\n )\n"
         );
-    }
-
-    #[test]
-    fn first_differing_line_finds_extra_line() {
-        assert_eq!(first_differing_line("a", "a\nb"), Some((2, "", "b")));
     }
 }
