@@ -213,14 +213,7 @@ async fn get_actor_sequence(
     let address = message.from();
     let get_actor_result = StateGetActor::call(client, (address, tipset.key().into())).await;
     let actor_state = match get_actor_result {
-        Ok(maybe_actor) => {
-            if let Some(state) = maybe_actor {
-                state
-            } else {
-                println!("{address}, actor state not found");
-                return None;
-            }
-        }
+        Ok(actor) => actor,
         Err(err) => {
             println!("{address}, err: {err}");
             return None;
@@ -425,9 +418,7 @@ impl MpoolCommands {
                         StateGetActor::call(&client, (addr, ApiTipsetKey(None))),
                         MpoolPending::call(&client, (ApiTipsetKey(None),)),
                     )?;
-                    let next_nonce = actor
-                        .with_context(|| format!("no on-chain actor found for {addr}"))?
-                        .sequence;
+                    let next_nonce = actor.sequence;
                     auto_fill_range(addr, next_nonce, &pending)
                 } else {
                     Some(manual_fill_range(start, end)?)

@@ -443,7 +443,7 @@ impl WalletCommands {
                         if let Err(e) = &result {
                             tracing::warn!(%a, %e, "failed to get actor state for wallet list");
                         }
-                        let actor = result.ok().flatten();
+                        let actor = result.ok();
                         let balance: TokenAmount = actor
                             .as_ref()
                             .map(|s| s.balance.clone().into())
