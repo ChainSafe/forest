@@ -1430,98 +1430,6 @@
     "network": {
       "type": "butterflynet"
     },
-    "version": "v18.0.0",
-    "bundle_cid": "bafy2bzacedg3y3ylp3w4bqmfgyiasrikg3bgfibblc7o4gri3b7j7ftgjhyuu",
-    "manifest": {
-      "actors": [
-        [
-          "system",
-          1,
-          "bafk2bzacea6vrssdwp3gc536tvxibmosllnpktewy2r733xi5nodlnnauvihq"
-        ],
-        [
-          "init",
-          2,
-          "bafk2bzaceazbtzz2wwgokov6jtpnabipd2tpdiwyle36ld5qjuhqzsnxn6iwq"
-        ],
-        [
-          "cron",
-          3,
-          "bafk2bzacedzo2d6aqftibnos3oueax7pr7eo2bfaehx3rezjcvpyvk7jsbzvw"
-        ],
-        [
-          "account",
-          4,
-          "bafk2bzacebci6wtuc2jggcaktwgqamzbktnxfzychqzcuadzb3skg3u7k3e2c"
-        ],
-        [
-          "storagepower",
-          5,
-          "bafk2bzaceald47xr65bvsxltqohps3h35stzxmwmunjz7t5veeae5zszkct3w"
-        ],
-        [
-          "storageminer",
-          6,
-          "bafk2bzaceamzmhgsasj2mjdff4qp3tv2yxy3no5szjhudlxwhy62s3ikyc7sq"
-        ],
-        [
-          "storagemarket",
-          7,
-          "bafk2bzacearomf5dpagrjvucps24xbrg3qiakoll7ek3dni55agzk54o763as"
-        ],
-        [
-          "paymentchannel",
-          8,
-          "bafk2bzacecd46rxivlrxmbgnbs63amzglwpsniwu2sjchk4na3wcajjgewz32"
-        ],
-        [
-          "multisig",
-          9,
-          "bafk2bzaceb4cqewjdq666lacwfs4xq4hbzs6nuei5evbbilpm47lgxs42jczw"
-        ],
-        [
-          "reward",
-          10,
-          "bafk2bzacec4wnsoghsr6pdc6ka3umlmyiu2epijcefn3o6i3assvl2cto62e4"
-        ],
-        [
-          "verifiedregistry",
-          11,
-          "bafk2bzaceb7sq2jmq5ihkdj7r25hwjff2vymoclxmolytw75n2iz3d67cbw2y"
-        ],
-        [
-          "datacap",
-          12,
-          "bafk2bzacedwzf3egvd43ae6gkt6ivbqtd353b23kfcqwoxhjaitrflmzf4zci"
-        ],
-        [
-          "placeholder",
-          13,
-          "bafk2bzacedfvut2myeleyq67fljcrw4kkmn5pb5dpyozovj7jpoez5irnc3ro"
-        ],
-        [
-          "evm",
-          14,
-          "bafk2bzaceappagxwpuhux3bfjjzizcxbbxjmccpunmg6j7eb5z5jkcd2yyc46"
-        ],
-        [
-          "eam",
-          15,
-          "bafk2bzacedouiswydbrzhf22vchcskvl2fbwcsl6p3o2a76jdue5frv7nfco4"
-        ],
-        [
-          "ethaccount",
-          16,
-          "bafk2bzaceaukqla2ayv7k4caeyi6jlqhuxjoaxeojrrso2toexrjnrmyilq4w"
-        ]
-      ],
-      "actor_list_cid": "bafy2bzacebwkpadz4v3ihr7h4o5ixloe76ohj7etmlxxlg3oj4yuw2tjadnho"
-    }
-  },
-  {
-    "network": {
-      "type": "butterflynet"
-    },
     "version": "v19.0.1",
     "bundle_cid": "bafy2bzacedcghtji2u4mill4el2wbssvwfe2hyhjxp3l6oho57uqc537iq3x2",
     "manifest": {
@@ -1608,6 +1516,88 @@
         ]
       ],
       "actor_list_cid": "bafy2bzacechliad7v7raimwmqazs5t4dlgxgmel2tktwng4mj24ca2anzm7iy"
+    }
+  },
+  {
+    "network": {
+      "type": "butterflynet"
+    },
+    "version": "v20.0.0-rc1",
+    "bundle_cid": "bafy2bzacedg6zvgkvsnehjjt7gdvxs6cucyf4hnaftef6dxlsoofvqmcnefm6",
+    "manifest": {
+      "actors": [
+        [
+          "system",
+          1,
+          "bafk2bzacecq7tsng4h2oi2dqdzvrwnacwpr5u52txkf2azgq6dgtk7nvwxp2m"
+        ],
+        [
+          "init",
+          2,
+          "bafk2bzacedc2ad3okxnllyhgp77urv5xbtttxw3xeguaezb647xesoof36t7u"
+        ],
+        [
+          "cron",
+          3,
+          "bafk2bzacecikfyxqt557wxwnutdb3tdbaxmu4utfautk5fwrmty2fy3xtv3g6"
+        ],
+        [
+          "account",
+          4,
+          "bafk2bzacedz3lwker3sexd6nzvuuzbv52jdw2f2wxa7tnyghfcwyqq5tay5rc"
+        ],
+        [
+          "storagepower",
+          5,
+          "bafk2bzaced6u4apzg6outbx2ehjpxv3ixzllonkvm5srrou7ndyj7m7kcpafg"
+        ],
+        [
+          "storageminer",
+          6,
+          "bafk2bzacebocqwgy46vr5gbwwxzs5fvvawvbdgxoegidtwjwszudbyhunjyuk"
+        ],
+        [
+          "storagemarket",
+          7,
+          "bafk2bzacecz66jdzobskwphncm4bda2mbta6fbnfdbcfoqsdzde7jqmdlhzdg"
+        ],
+        [
+          "paymentchannel",
+          8,
+          "bafk2bzacecneve7miqsvyiuif4xs7n5yziogejtv3s7ig663o7moko22qs35i"
+        ],
+        [
+          "multisig",
+          9,
+          "bafk2bzaced3x5kt64h7atysdb6s3iffksjzna3p2zjvs6d4wgjx3xlmfq7udo"
+        ],
+        [
+          "reward",
+          10,
+          "bafk2bzacebmhfg75cszdhj3kfivtfsy5ktcf4zakpvczdmobpigkabczxqplk"
+        ],
+        [
+          "placeholder",
+          13,
+          "bafk2bzaceaio2ulgx3o6jtttskz7xxvbvoe4xm3xvicovzu6glpz3tuygk2z2"
+        ],
+        [
+          "evm",
+          14,
+          "bafk2bzacec5opqlcyvfnqiximgnyzduzsykhiholnxa6ox2b3xlgry55zvo66"
+        ],
+        [
+          "eam",
+          15,
+          "bafk2bzaceazgmndfysiz4ywgkknyc7ub6npa7jb4sckrv4oremvj7frp7vuz4"
+        ],
+        [
+          "ethaccount",
+          16,
+          "bafk2bzaceduzlqckgz5frhedmwtdhmilw5hojk33dlbohcyhprfzwpbtbknmk"
+        ]
+      ],
+      "actor_list_cid": "bafy2bzacebbaxqlv2rakyxk4w4zy5khparawninhzcyutoykabmn3gxw5k2bk"
     }
   },
   {
