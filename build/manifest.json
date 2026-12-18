@@ -1428,6 +1428,88 @@
   },
   {
     "network": {
+      "type": "calibnet"
+    },
+    "version": "v20.0.0-rc1",
+    "bundle_cid": "bafy2bzacecjqhsyeqwhztnvwjx4jp5tuhuabvx7ivbk3pb2qrfkucohebalqs",
+    "manifest": {
+      "actors": [
+        [
+          "system",
+          1,
+          "bafk2bzaced5aw52slap2hq5nixgded4tugacr5erqivllxv3wogtvpcvio5wi"
+        ],
+        [
+          "init",
+          2,
+          "bafk2bzaceanactfmjha3xfhzzn24dikev56mi3u54azxx4ekyx5msjkk3mzao"
+        ],
+        [
+          "cron",
+          3,
+          "bafk2bzaceckkz3doflfjepixiwirrpz3o3m2n45u4fjshn7hmg34tf3l5ytho"
+        ],
+        [
+          "account",
+          4,
+          "bafk2bzacealzli7fjvv5kbv6z44f5ha6gnplqs2nqq3774ws6ejlqxdawcntk"
+        ],
+        [
+          "storagepower",
+          5,
+          "bafk2bzacecntbqh7yadev2d5k2f4akxtodwgg5xbjxdy2vknxoyegamugsabs"
+        ],
+        [
+          "storageminer",
+          6,
+          "bafk2bzacebzl2x2dpbuowpflhovhbjetpx6i3tc65q3hacjs43mxhimqewarq"
+        ],
+        [
+          "storagemarket",
+          7,
+          "bafk2bzaceayyvbygicmchfmjeduocjinafwsvzq44vwm3wvvfktmxzye62kcw"
+        ],
+        [
+          "paymentchannel",
+          8,
+          "bafk2bzacedfu4otjbtep36qwx3ojdxt2uli4qnfzxdgn6v2d2doxp27jxoriq"
+        ],
+        [
+          "multisig",
+          9,
+          "bafk2bzacebuzyh4vzz5ycmv2epxndhmlzuepgoqi3lpnsqkycsnf25zha552y"
+        ],
+        [
+          "reward",
+          10,
+          "bafk2bzacecmendl63c4p7hhbp6hians77qyhyevzvxem6jjsphaeqjisugmdm"
+        ],
+        [
+          "placeholder",
+          13,
+          "bafk2bzaceaio2ulgx3o6jtttskz7xxvbvoe4xm3xvicovzu6glpz3tuygk2z2"
+        ],
+        [
+          "evm",
+          14,
+          "bafk2bzacedgrbn4gerf6eklgcylyfu4em46wzikh7ehnw3hudv3w5d5crejvs"
+        ],
+        [
+          "eam",
+          15,
+          "bafk2bzacecdykvpcxreypqupcgvls7vdg5bwudkicz4n4psz6p42u6ixdejze"
+        ],
+        [
+          "ethaccount",
+          16,
+          "bafk2bzaced3hczozu7bb3o527hhvsvezahjlf2xodn7242ot7wqaqya2tfcuq"
+        ]
+      ],
+      "actor_list_cid": "bafy2bzacecyq4qx3ylnu5dg6nywprifj6h3uljsvsxxxja2a6jc5f4732rctq"
+    }
+  },
+  {
+    "network": {
       "type": "butterflynet"
     },
     "version": "v19.0.1",
