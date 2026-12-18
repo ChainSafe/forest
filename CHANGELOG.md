@@ -29,6 +29,8 @@
 
 ### Added
 
+- [#7923](https://github.com/ChainSafe/forest/issues/7923): Implemented `Filecoin.StateActorTypes` for API v1 and v2. It returns the builtin actor bundle used by a state (FIP-0123).
+
 - [#7931](https://github.com/ChainSafe/forest/issues/7931): Added support for the NV30 network upgrade on devnets with the `v20.0.0-rc1` actor bundle. Set its height with the `FOREST_PONDEROSA_HEIGHT` environment variable.
 
 ### Changed
