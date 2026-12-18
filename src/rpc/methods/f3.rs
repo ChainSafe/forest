@@ -936,14 +936,10 @@ impl RpcMethod<3> for F3GetOrRenewParticipationTicket {
     type Ok = Vec<u8>;
 
     async fn handle(
-        ctx: Ctx,
+        _: Ctx,
         (miner, previous_lease_ticket, instances): Self::Params,
         _: &http::Extensions,
     ) -> Result<Self::Ok, ServerError> {
-        if !crate::f3::is_sidecar_ffi_enabled(ctx.chain_config()) {
-            return Err(F3ParticipationError::Disabled.into());
-        }
-
         let id = miner.id()?;
         let network = F3GetManifest::run().await?.network_name;
         let current_instance = F3GetProgress::run().await?.id;
@@ -976,14 +972,10 @@ impl RpcMethod<1> for F3Participate {
     type Ok = F3ParticipationLease;
 
     async fn handle(
-        ctx: Ctx,
+        _: Ctx,
         (lease_ticket,): Self::Params,
         _: &http::Extensions,
     ) -> Result<Self::Ok, ServerError> {
-        if !crate::f3::is_sidecar_ffi_enabled(ctx.chain_config()) {
-            return Err(F3ParticipationError::Disabled.into());
-        }
-
         let network = F3GetManifest::run().await?.network_name;
         let current_instance = F3GetProgress::run().await?.id;
         Ok(F3_LEASE_MANAGER
@@ -1005,31 +997,4 @@ pub fn get_rpc_http_client() -> anyhow::Result<jsonrpsee::http_client::HttpClien
     let client = jsonrpsee::http_client::HttpClientBuilder::new()
         .build(format!("http://{}", get_f3_rpc_endpoint()))?;
     Ok(client)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::networks::ChainConfig;
-    use crate::rpc::RPCState;
-    use crate::rpc::test_utils::chain_store_with_config;
-
-    #[tokio::test]
-    async fn f3_participation_when_f3_is_disabled() {
-        // `ChainConfig::devnet()` keeps F3 off.
-        let (ctx, _) = RPCState::for_tests(chain_store_with_config(ChainConfig::devnet())).unwrap();
-        let ticket = F3GetOrRenewParticipationTicket::handle(
-            ctx.clone(),
-            // Each later check would refuse these: an unreadable ticket, too many instances.
-            (Address::new_id(1000), vec![0], 6),
-            &Default::default(),
-        )
-        .await
-        .unwrap_err();
-        assert_eq!((ticket.code(), ticket.message()), (4, "f3 is disabled"));
-        let lease = F3Participate::handle(ctx, (vec![],), &Default::default())
-            .await
-            .unwrap_err();
-        assert_eq!((lease.code(), lease.message()), (4, "f3 is disabled"));
-    }
 }

@@ -567,8 +567,6 @@ pub enum F3ParticipationError {
     /// Lotus returns a plain error here, which `go-jsonrpc` sends with code 1.
     #[error("not enough instances")]
     NotEnoughInstances = 1,
-    #[error("f3 is disabled")]
-    Disabled = 4,
     #[error("ticket is not valid")]
     TicketInvalid = 5,
     #[error("ticket has expired")]
@@ -1048,7 +1046,6 @@ mod tests {
     }
 
     #[rstest]
-    #[case(F3ParticipationError::Disabled, 4)]
     #[case(F3ParticipationError::TicketInvalid, 5)]
     #[case(F3ParticipationError::TicketExpired, 6)]
     #[case(F3ParticipationError::IssuerMismatch, 7)]
@@ -1204,7 +1201,7 @@ mod tests {
                   "/": "bafy2bzacedaybwo3l3dvdhvhdj43u7ttlxtfqxvhmc2nuzeysjemspp6ne5cq"
                 }
               ],
-          "Commitments": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+              "Commitments": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
               "Epoch": 2088928,
               "PowerTable": {
                 "/": "bafy2bzaceazjn2promafvtkaquebfgc3xvhoavdbxwns4i54ilgnzch7pkgua"
