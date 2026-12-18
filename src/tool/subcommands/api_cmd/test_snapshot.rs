@@ -127,6 +127,39 @@ fn filter_out_fields(value: &mut serde_json::Value, fields: &[&str]) {
     }
 }
 
+/// Above this many `{:#?}` lines a failure reports only the first differing line, as the `pretty_assertions` diff needs memory quadratic in the line count.
+const MAX_PRETTY_DIFF_LINES: usize = 10_000;
+
+fn assert_same_response(
+    result: &Result<serde_json::Value, String>,
+    expected: &Result<serde_json::Value, String>,
+) {
+    if result == expected {
+        return;
+    }
+    let (left, right) = (format!("{result:#?}"), format!("{expected:#?}"));
+    if left.lines().count().max(right.lines().count()) <= MAX_PRETTY_DIFF_LINES {
+        pretty_assertions::assert_eq!(result, expected);
+    }
+    let (line, left, right) = first_differing_line(&left, &right).unwrap_or_default();
+    panic!(
+        "response differs from the snapshot, first at line {line}:\n  left:  {left}\n  right: {right}"
+    );
+}
+
+fn first_differing_line<'a>(left: &'a str, right: &'a str) -> Option<(usize, &'a str, &'a str)> {
+    use itertools::EitherOrBoth::{Both, Left, Right};
+    left.lines()
+        .zip_longest(right.lines())
+        .enumerate()
+        .find_map(|(i, pair)| match pair {
+            Both(l, r) if l == r => None,
+            Both(l, r) => Some((i + 1, l, r)),
+            Left(l) => Some((i + 1, l, "")),
+            Right(r) => Some((i + 1, "", r)),
+        })
+}
+
 pub async fn run_test_from_snapshot(path: &Path) -> anyhow::Result<()> {
     let mut run = false;
     let snapshot_bytes = std::fs::read(path)?;
@@ -203,7 +236,7 @@ pub async fn run_test_from_snapshot(path: &Path) -> anyhow::Result<()> {
                 if let Ok(v) = expected.as_mut() {
                     filter_out_fields(v, fields);
                 }
-                pretty_assertions::assert_eq!(result, expected);
+                assert_same_response(&result, &expected);
                 run = true;
             }
         };
@@ -414,5 +447,18 @@ mod tests {
             uncovered.is_empty(),
             "either ignore or upload test snapshots for uncovered RPC methods"
         );
+    }
+
+    #[test]
+    fn first_differing_line_finds_changed_line() {
+        assert_eq!(
+            first_differing_line("a\nb\nc", "a\nx\nc"),
+            Some((2, "b", "x"))
+        );
+    }
+
+    #[test]
+    fn first_differing_line_finds_extra_line() {
+        assert_eq!(first_differing_line("a", "a\nb"), Some((2, "", "b")));
     }
 }
