@@ -1664,6 +1664,10 @@ components:
           type: integer
           format: uint64
           minimum: 0
+        Type:
+          description: "The builtin actor type name, empty when unknown. See\n[FIP-0123](https://github.com/filecoin-project/FIPs/blob/master/FIPS/fip-0123.md)."
+          type: string
+          default: ""
       required:
         - Code
         - Head

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0, MIT
 
 use super::*;
+use crate::rpc::builtin_actor_type_name;
 use crate::shim::{
     address::Address,
     econ::TokenAmount,
@@ -30,6 +31,10 @@ pub struct ActorStateLotusJson {
         default
     )]
     delegated_address: Option<Address>,
+    /// The builtin actor type name, empty when unknown. See
+    /// [FIP-0123](https://github.com/filecoin-project/FIPs/blob/master/FIPS/fip-0123.md).
+    #[serde(default)]
+    r#type: String,
 }
 
 impl HasLotusJson for ActorState {
@@ -47,6 +52,7 @@ impl HasLotusJson for ActorState {
                     "/": "baeaaaaa"
                 },
                 "Nonce": 0,
+                "Type": "",
             }),
             Self::new(
                 Cid::default(),
@@ -67,6 +73,7 @@ impl HasLotusJson for ActorState {
                 },
                 "Nonce": 7,
                 "DelegatedAddress": "f410fgaytemzugu3doobzmfrggzdfmztwq2lkevnyy5i",
+                "Type": "",
             }),
             Self::new(
                 Cid::default(),
@@ -92,6 +99,7 @@ impl HasLotusJson for ActorState {
             nonce: sequence,
             balance: balance.into(),
             delegated_address: delegated_address.map(Into::into),
+            r#type: builtin_actor_type_name(&code).unwrap_or_default().to_owned(),
         }
     }
 
@@ -102,6 +110,7 @@ impl HasLotusJson for ActorState {
             nonce,
             balance,
             delegated_address,
+            r#type: _,
         } = lotus_json;
         Self::new(code, head, balance, nonce, delegated_address)
     }

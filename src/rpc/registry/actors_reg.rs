@@ -52,6 +52,12 @@ impl ActorRegistry {
 
 pub(crate) static ACTOR_REGISTRY: LazyLock<ActorRegistry> = LazyLock::new(ActorRegistry::new);
 
+/// Returns the type name of a builtin actor code, i.e., its manifest key such as `storageminer`,
+/// or `None` for an unknown code.
+pub(crate) fn builtin_actor_type_name(code: &Cid) -> Option<&'static str> {
+    ACTOR_REGISTRY.map.get(code).map(|(actor, _)| actor.name())
+}
+
 macro_rules! load_and_serialize_state {
     ($store:expr, $code_cid:expr, $state_cid:expr, $actor_type:expr, $state_type:ty) => {{
         let state = <$state_type>::load($store, *$code_cid, *$state_cid).context(format!(
@@ -134,6 +140,17 @@ mod test {
     use multihash_derive::MultihashDigest;
     use rstest::rstest;
     use std::sync::Arc;
+
+    #[test]
+    fn type_name_of_bundled_code() {
+        let code = get_real_actor_cid(BuiltinActor::Miner).unwrap();
+        assert_eq!(builtin_actor_type_name(&code), Some("storageminer"));
+    }
+
+    #[test]
+    fn type_name_of_unknown_code() {
+        assert_eq!(builtin_actor_type_name(&Cid::default()), None);
+    }
 
     fn get_real_actor_cid(target_actor: BuiltinActor) -> Option<Cid> {
         ACTOR_BUNDLES_METADATA

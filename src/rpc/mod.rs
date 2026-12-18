@@ -14,6 +14,7 @@ mod metrics_layer;
 mod parallel_batch_layer;
 mod reflect;
 mod registry;
+pub(crate) use registry::actors_reg::builtin_actor_type_name;
 mod request;
 mod segregation_layer;
 mod set_extension_layer;
@@ -1160,7 +1161,7 @@ mod tests {
             &*crate::utils::version::FOREST_VERSION_STRING
         );
         assert_eq!(response.block_delay, block_delay_secs);
-        assert_eq!(response.api_version, ShiftingVersion::new(2, 3, 0));
+        assert_eq!(response.api_version, ShiftingVersion::new(2, 4, 0));
 
         let response = super::methods::auth::AuthVerify::call(&client, (jwt_read.clone(),))
             .await
