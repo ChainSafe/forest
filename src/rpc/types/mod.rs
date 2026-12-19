@@ -221,6 +221,9 @@ pub struct ApiActorState {
     #[schemars(with = "LotusJson<Cid>")]
     #[serde(with = "crate::lotus_json")]
     pub code: Cid,
+    /// The builtin actor type name, omitted when unknown.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub r#type: Option<String>,
     pub state: serde_json::Value,
 }
 
