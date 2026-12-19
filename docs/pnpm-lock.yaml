@@ -35,8 +35,8 @@ importers:
         specifier: ^12.4.0
         version: 12.4.0
       prettier:
-        specifier: ^3.10.1
-        version: 3.10.1
+        specifier: ^3.10.2
+        version: 3.10.2
       prism-react-renderer:
         specifier: ^2.4.1
         version: 2.4.1(react@19.3.1)
@@ -5047,8 +5047,8 @@ packages:
     resolution: {integrity: sha512-RVHEU9/Pp1Fnjr/MpAJsZoADukCKhfIi15OunEYiGktIkYLkPVvC1sioWolGDS7XByMTx9m/IGbro0Js13zhnQ==}
     engines: {node: ^10 || ^12 || >=14}
 
-  prettier@3.10.1:
-    resolution: {integrity: sha512-70vp3ZUYoPlFbF9uiTdXHUUCGEIp7d4+6p+8DYbkm2jP7x/3i/paXVF6dopSI3zd/CEitrZN1rc4i85xWmmXlg==}
+  prettier@3.10.2:
+    resolution: {integrity: sha512-VQGIFOC0JNYLvfT57+Tre9wvgpc1Njx0JcnTDwRD6IFQGPTfPMghvi2A7gSwa/I0emKTK4KpBIN4mWYHyCDNDQ==}
     engines: {node: '>=14'}
     hasBin: true
 
@@ -12626,7 +12626,7 @@ snapshots:
       picocolors: 1.1.1
       source-map-js: 1.2.4
 
-  prettier@3.10.1: {}
+  prettier@3.10.2: {}
 
   pretty-error@4.0.0:
     dependencies:
@@ -13740,7 +13740,7 @@ time:
   '@types/react-dom@19.3.0': '2026-09-09T18:07:51.886Z'
   '@types/react@19.3.3': '2026-11-25T14:37:51.670Z'
   mermaid@12.4.0: '2026-11-27T13:55:22.010Z'
-  prettier@3.10.1: '2026-11-12T07:06:22.298Z'
+  prettier@3.10.2: '2026-12-03T08:35:33.572Z'
   prism-react-renderer@2.4.1: '2024-12-11T17:04:56.357Z'
   react-dom@19.3.1: '2026-10-14T16:49:10.081Z'
   react@19.3.1: '2026-10-14T16:47:15.290Z'

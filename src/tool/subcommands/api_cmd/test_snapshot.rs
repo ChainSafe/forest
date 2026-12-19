@@ -127,6 +127,33 @@ fn filter_out_fields(value: &mut serde_json::Value, fields: &[&str]) {
     }
 }
 
+fn ensure_same_response(
+    result: &Result<serde_json::Value, String>,
+    expected: &Result<serde_json::Value, String>,
+) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        result == expected,
+        "response differs from the snapshot:\n{}",
+        describe_mismatch(result, expected)
+    );
+    Ok(())
+}
+
+fn describe_mismatch(
+    result: &Result<serde_json::Value, String>,
+    expected: &Result<serde_json::Value, String>,
+) -> String {
+    let (result, expected) = (format!("{result:#?}"), format!("{expected:#?}"));
+    similar::TextDiff::configure()
+        // Past the deadline the diff stays correct but is no longer minimal.
+        .timeout(std::time::Duration::from_secs(10))
+        .diff_lines(&result, &expected)
+        .unified_diff()
+        .header("result", "snapshot")
+        .missing_newline_hint(false)
+        .to_string()
+}
+
 pub async fn run_test_from_snapshot(path: &Path) -> anyhow::Result<()> {
     let mut run = false;
     let snapshot_bytes = std::fs::read(path)?;
@@ -203,7 +230,7 @@ pub async fn run_test_from_snapshot(path: &Path) -> anyhow::Result<()> {
                 if let Ok(v) = expected.as_mut() {
                     filter_out_fields(v, fields);
                 }
-                pretty_assertions::assert_eq!(result, expected);
+                ensure_same_response(&result, &expected)?;
                 run = true;
             }
         };
@@ -211,7 +238,7 @@ pub async fn run_test_from_snapshot(path: &Path) -> anyhow::Result<()> {
 
     crate::for_each_rpc_method!(run_test);
 
-    assert!(run, "RPC method {method_name} not found");
+    anyhow::ensure!(run, "RPC method {method_name} not found");
 
     Ok(())
 }
@@ -413,6 +440,14 @@ mod tests {
         assert!(
             uncovered.is_empty(),
             "either ignore or upload test snapshots for uncovered RPC methods"
+        );
+    }
+
+    #[test]
+    fn describe_mismatch_labels_sides() {
+        assert_eq!(
+            describe_mismatch(&Ok(serde_json::json!(1)), &Ok(serde_json::json!(2))),
+            "--- result\n+++ snapshot\n@@ -1,3 +1,3 @@\n Ok(\n-    Number(1),\n+    Number(2),\n )\n"
         );
     }
 }

@@ -1,5 +1,5 @@
 # Lotus binaries image, to be used in the local devnet with Forest.
-FROM golang:1.25-bookworm AS lotus-builder
+FROM golang:1.26-bookworm AS lotus-builder
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 RUN apt-get update && \
@@ -13,7 +13,8 @@ RUN curl https://sh.rustup.rs -sSf | sh -s -- -y --no-modify-path --profile mini
 
 ENV PATH="/root/.cargo/bin:${PATH}"
 
-RUN git clone https://github.com/filecoin-project/lotus.git . && git reset --hard 1c89ca8f80d58717d61b6a8de460f38febe4346a
+# Lotus feat/nv30, until Lotus ships a release with NV30.
+RUN git init . && git fetch --depth 1 https://github.com/filecoin-project/lotus.git 5c5a098c433f7189bd755cca9a2ca65da123657f && git checkout FETCH_HEAD
 
 # https://github.com/Filecoin-project/filecoin-ffi?tab=readme-ov-file#building-from-source
 RUN CGO_CFLAGS_ALLOW="-D__BLST_PORTABLE__" \

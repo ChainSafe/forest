@@ -86,8 +86,8 @@ pub static ACTOR_BUNDLES: LazyLock<Box<[ActorBundleInfo]>> = LazyLock::new(|| {
         "bafy2bzacecn64rlb52rjsvgopnidz6w42z3zobmjxqek5s4xqjh3ly47rcurg" @ "v17.0.0" for "calibrationnet",
         "bafy2bzacebkfatnbe6w4rj7lf6gkjh7mywlrpdh2dj6hu2dl4rmtwksszm2hs" @ "v18.0.0" for "calibrationnet",
         "bafy2bzaceastk5qjmpnaqeeq6whogrlcymyurzyq6jawkntdzwedaznw7amvy" @ "v19.0.1" for "calibrationnet",
-        "bafy2bzacedg3y3ylp3w4bqmfgyiasrikg3bgfibblc7o4gri3b7j7ftgjhyuu" @ "v18.0.0" for "butterflynet",
         "bafy2bzacedcghtji2u4mill4el2wbssvwfe2hyhjxp3l6oho57uqc537iq3x2" @ "v19.0.1" for "butterflynet",
+        "bafy2bzacedg6zvgkvsnehjjt7gdvxs6cucyf4hnaftef6dxlsoofvqmcnefm6" @ "v20.0.0-rc1" for "butterflynet",
         "bafy2bzacedozk3jh2j4nobqotkbofodq4chbrabioxbfrygpldgoxs3zwgggk" @ "v9.0.3" for "devnet",
         "bafy2bzacebzz376j5kizfck56366kdz5aut6ktqrvqbi3efa2d4l2o2m653ts" @ "v10.0.0" for "devnet",
         "bafy2bzaceay35go4xbjb45km6o46e5bib3bi46panhovcbedrynzwmm3drr4i" @ "v11.0.0" for "devnet",
@@ -99,6 +99,7 @@ pub static ACTOR_BUNDLES: LazyLock<Box<[ActorBundleInfo]>> = LazyLock::new(|| {
         "bafy2bzaceasvgkke3j4cs3xsxnjswpcdmokkvkiehzxzcgfox3ozlehimbuqk" @ "v17.0.0" for "devnet",
         "bafy2bzaced35gjxagazf2fne5dakbok5abmivsh7cq7huwfuptebgwjmcpcf6" @ "v18.0.0" for "devnet",
         "bafy2bzaceb7ifsrt75k2ptfpqbdya3ixaedfmdwd45vjllijch6zbbsijjc26" @ "v19.0.1" for "devnet",
+        "bafy2bzaceaggj3dgfq5iadyjkmk6a3aa36ikzwz3dkvttrycwd27ktn53iyay" @ "v20.0.0-rc1" for "devnet",
         "bafy2bzaceb6j6666h36xnhksu3ww4kxb6e25niayfgkdnifaqi6m6ooc66i6i" @ "v9.0.3" for "mainnet",
         "bafy2bzacecsuyf7mmvrhkx2evng5gnz5canlnz2fdlzu2lvcgptiq2pzuovos" @ "v10.0.0" for "mainnet",
         "bafy2bzacecnhaiwcrpyjvzl4uv4q3jzoif26okl3m66q3cijp3dfwlcxwztwo" @ "v11.0.0" for "mainnet",
@@ -124,6 +125,23 @@ pub struct ActorBundleMetadata {
 }
 
 impl ActorBundleMetadata {
+    /// Writes the bundle's manifest root and actor list, without the actor code, to `store`.
+    #[cfg(test)]
+    pub fn put_manifest(&self, store: &impl fvm_ipld_blockstore::Blockstore) {
+        use crate::utils::db::CborStoreExt as _;
+        let actor_list = self
+            .manifest
+            .builtin_actors()
+            .map(|(actor, code)| (actor.name(), code))
+            .collect_vec();
+        let actor_list_cid = store.put_cbor_default(&actor_list).unwrap();
+        assert_eq!(actor_list_cid, self.manifest.source_cid());
+        assert_eq!(
+            store.put_cbor_default(&(1u32, actor_list_cid)).unwrap(),
+            self.bundle_cid
+        );
+    }
+
     pub fn actor_major_version(&self) -> anyhow::Result<u64> {
         self.version
             .trim_start_matches('v')
@@ -135,6 +153,13 @@ impl ActorBundleMetadata {
 }
 
 type ActorBundleMetadataMap = HashMap<(NetworkChain, String), ActorBundleMetadata>;
+
+/// Returns the devnet bundle metadata of the given release, e.g. `v20.0.0-rc1`.
+pub fn devnet_bundle(version: &str) -> &'static ActorBundleMetadata {
+    ACTOR_BUNDLES_METADATA
+        .get(&(NetworkChain::Devnet("devnet".into()), version.into()))
+        .expect("bundle must be defined")
+}
 
 pub static ACTOR_BUNDLES_METADATA: LazyLock<ActorBundleMetadataMap> = LazyLock::new(|| {
     let json: &str = include_str!("../../build/manifest.json");
