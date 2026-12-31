@@ -945,7 +945,7 @@ async fn handle_hello_event(
     }
 }
 
-async fn handle_ping_event(ping_event: ping::Event) {
+async fn handle_ping_event(swarm: &mut Swarm<ForestBehaviour>, ping_event: ping::Event) {
     match ping_event.result {
         Ok(rtt) => {
             trace!(
@@ -959,9 +959,11 @@ async fn handle_ping_event(ping_event: ping::Event) {
         }
         Err(ping::Failure::Timeout) => {
             debug!("Ping timeout: {}", ping_event.peer);
+            swarm.close_connection(ping_event.connection);
         }
         Err(ping::Failure::Other { error }) => {
             debug!("Ping failure: {error}");
+            swarm.close_connection(ping_event.connection);
         }
     }
 }
@@ -1133,7 +1135,7 @@ async fn handle_forest_behaviour_event(
                 warn!("bitswap: {e:#}");
             }
         }
-        ForestBehaviourEvent::Ping(ping_event) => handle_ping_event(ping_event).await,
+        ForestBehaviourEvent::Ping(ping_event) => handle_ping_event(swarm, ping_event).await,
         ForestBehaviourEvent::ConnectionLimits(_) => {}
         ForestBehaviourEvent::BlockedPeers(_) => {}
         ForestBehaviourEvent::ChainExchange(ce_event) => {
@@ -1165,7 +1167,7 @@ fn get_user_agent(peer_info_map: &HashMap<PeerId, PeerInfo>, peer: &PeerId) -> O
 #[cfg(test)]
 mod tests {
     use super::*;
-    use libp2p::swarm::ConnectionId;
+    use libp2p::swarm::{ConnectionId, NetworkBehaviour, dial_opts::DialOpts, dummy};
 
     #[tokio::test]
     async fn hello_unsupported_protocol_does_not_ban() {
@@ -1194,5 +1196,118 @@ mod tests {
 
         assert!(peer_manager.peer_ops_rx().is_empty());
         assert!(!peer_manager.is_peer_new(&peer));
+    }
+
+    fn build_test_swarm<B: NetworkBehaviour>(keypair: Keypair, behaviour: B) -> Swarm<B> {
+        SwarmBuilder::with_existing_identity(keypair)
+            .with_tokio()
+            .with_tcp(
+                tcp::Config::default(),
+                noise::Config::new,
+                yamux::Config::default,
+            )
+            .unwrap()
+            .with_behaviour(|_| behaviour)
+            .unwrap()
+            .with_swarm_config(|c| c.with_idle_connection_timeout(Duration::from_secs(60)))
+            .build()
+    }
+
+    async fn connected_swarm() -> (Swarm<ForestBehaviour>, PeerId, ConnectionId) {
+        let keypair = Keypair::generate_ed25519();
+        let behaviour = ForestBehaviour::new(
+            &keypair,
+            &Libp2pConfig::default(),
+            &GenesisNetworkName::from("calibnet"),
+            None,
+            Arc::new(PeerManager::default()),
+        )
+        .await
+        .unwrap();
+        let mut swarm = build_test_swarm(keypair, behaviour);
+        let mut remote = build_test_swarm(Keypair::generate_ed25519(), dummy::Behaviour);
+        let peer = *remote.local_peer_id();
+        remote
+            .listen_on("/ip4/127.0.0.1/tcp/0".parse().unwrap())
+            .unwrap();
+        let addr = loop {
+            if let SwarmEvent::NewListenAddr { address, .. } = remote.select_next_some().await {
+                break address;
+            }
+        };
+        tokio::spawn(async move {
+            loop {
+                remote.select_next_some().await;
+            }
+        });
+        let opts = DialOpts::peer_id(peer).addresses(vec![addr]).build();
+        let connection = opts.connection_id();
+        swarm.dial(opts).unwrap();
+        loop {
+            if let SwarmEvent::ConnectionEstablished { connection_id, .. } =
+                swarm.select_next_some().await
+                && connection_id == connection
+            {
+                break;
+            }
+        }
+        (swarm, peer, connection)
+    }
+
+    async fn closed_within_2s(
+        swarm: &mut Swarm<ForestBehaviour>,
+        connection: ConnectionId,
+    ) -> bool {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                if let SwarmEvent::ConnectionClosed { connection_id, .. } =
+                    swarm.select_next_some().await
+                    && connection_id == connection
+                {
+                    break;
+                }
+            }
+        })
+        .await
+        .is_ok()
+    }
+
+    async fn ping_result_closes_connection(result: Result<Duration, ping::Failure>) -> bool {
+        let (mut swarm, peer, connection) = connected_swarm().await;
+        handle_ping_event(
+            &mut swarm,
+            ping::Event {
+                peer,
+                connection,
+                result,
+            },
+        )
+        .await;
+        let closed = closed_within_2s(&mut swarm, connection).await;
+        assert_eq!(closed, !swarm.is_connected(&peer));
+        closed
+    }
+
+    #[tokio::test]
+    async fn ping_timeout_closes_connection() {
+        assert!(ping_result_closes_connection(Err(ping::Failure::Timeout)).await);
+    }
+
+    #[tokio::test]
+    async fn ping_other_failure_closes_connection() {
+        let error = ping::Failure::Other {
+            error: "boom".into(),
+        };
+        assert!(ping_result_closes_connection(Err(error)).await);
+    }
+
+    #[tokio::test]
+    async fn ping_unsupported_leaves_connection_open() {
+        assert!(!ping_result_closes_connection(Err(ping::Failure::Unsupported)).await);
+    }
+
+    #[tokio::test]
+    async fn ping_success_leaves_connection_open() {
+        assert!(!ping_result_closes_connection(Ok(Duration::from_millis(10))).await);
     }
 }
