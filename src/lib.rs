@@ -119,7 +119,10 @@ pub mod doctest_private {
         },
         utils::io::progress_log::WithProgress,
         utils::net::{DownloadFileOption, DownloadOpts, download_to},
-        utils::{encoding::blake2b_256, encoding::keccak_256, io::read_toml},
+        utils::{
+            encoding::Strictness, encoding::blake2b_256, encoding::fallback_from_slice,
+            encoding::keccak_256, io::read_toml,
+        },
     };
 }
 

@@ -6,6 +6,7 @@
 // bug in Lotus where malformed UTF-8 strings were serialized as CBOR strings.
 // Allow everything so we don't stray from the original code too much.
 
+use super::Strictness;
 use cbor4ii::core::dec::{self, Decode};
 use cbor4ii::core::error::{Len, StaticStr};
 use cbor4ii::core::utils::IoReader;
@@ -61,28 +62,34 @@ fn pull_one<'a, R: dec::Read<'a>>(reader: &mut R) -> Result<u8, dec::Error<R::Er
 /// De-serialize a `String`
 ///
 /// ```
-/// # use serde_ipld_dagcbor::de;
+/// # use forest::doctest_private::{Strictness, fallback_from_slice as from_slice};
 /// let v: Vec<u8> = vec![0x66, 0x66, 0x6f, 0x6f, 0x62, 0x61, 0x72];
-/// let value: String = de::from_slice(&v[..]).unwrap();
+/// let value: String = from_slice(&v[..], Strictness::Strict).unwrap();
 /// assert_eq!(value, "foobar");
 /// ```
 ///
 /// De-serialize a borrowed string with zero copies.
 ///
 /// ```
-/// # use serde_ipld_dagcbor::de;
+/// # use forest::doctest_private::{Strictness, fallback_from_slice as from_slice};
 /// let v: Vec<u8> = vec![0x66, 0x66, 0x6f, 0x6f, 0x62, 0x61, 0x72];
-/// let value: &str = de::from_slice(&v[..]).unwrap();
+/// let value: &str = from_slice(&v[..], Strictness::Strict).unwrap();
 /// assert_eq!(value, "foobar");
 /// ```
-pub fn from_slice<'a, T>(buf: &'a [u8]) -> Result<T, DecodeError<Infallible>>
+pub fn from_slice<'a, T>(
+    buf: &'a [u8],
+    strictness: Strictness,
+) -> Result<T, DecodeError<Infallible>>
 where
     T: de::Deserialize<'a>,
 {
     let reader = SliceReader::new(buf);
     let mut deserializer = Deserializer::from_reader(reader);
     let value = serde::Deserialize::deserialize(&mut deserializer)?;
-    deserializer.end()?;
+    match strictness {
+        Strictness::Strict => deserializer.end()?,
+        Strictness::AllowTrailingBytes => {}
+    }
     Ok(value)
 }
 
@@ -716,6 +723,6 @@ mod tests {
 
     #[quickcheck_macros::quickcheck]
     fn from_slice_no_panic(buf: Vec<u8>) {
-        let _: Result<Ipld, _> = from_slice(&buf);
+        let _: Result<Ipld, _> = from_slice(&buf, Strictness::Strict);
     }
 }

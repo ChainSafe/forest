@@ -389,8 +389,10 @@ mod tests {
     use crate::blocks::{CachingBlockHeader, Error};
     use crate::shim::clock::ChainEpoch;
     use crate::shim::{address::Address, version::NetworkVersion};
-    use crate::utils::encoding::from_slice_with_fallback;
     use crate::utils::encoding::hex;
+    use crate::utils::encoding::{
+        Strictness, from_slice_with_fallback, from_slice_with_fallback_opts,
+    };
     use crate::utils::multihash::MultihashCode;
     use cid::Cid;
     use fvm_ipld_encoding::{DAG_CBOR, to_vec};
@@ -407,6 +409,25 @@ mod tests {
                 ..Default::default()
             })
         }
+    }
+
+    // `ReportConsensusFault` decodes headers this way, and tells blocks apart by CID.
+    #[test]
+    fn trailing_bytes_do_not_change_decoded_header_cid() {
+        let header = CachingBlockHeader::new(RawBlockHeader {
+            miner_address: Address::new_id(1000),
+            epoch: 10,
+            ..Default::default()
+        });
+        let padded = [to_vec(&header).unwrap().as_slice(), &[0x00]].concat();
+
+        let decoded = from_slice_with_fallback_opts::<CachingBlockHeader>(
+            &padded,
+            Strictness::AllowTrailingBytes,
+        )
+        .unwrap();
+        assert_eq!(decoded.cid(), header.cid());
+        assert!(from_slice_with_fallback::<CachingBlockHeader>(&padded).is_err());
     }
 
     #[test]

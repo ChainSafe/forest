@@ -8,6 +8,8 @@ use fvm_ipld_encoding::strict_bytes::{Deserialize, Serialize};
 use serde::{Deserializer, Serializer, de, ser};
 
 mod fallback_de_ipld_dagcbor;
+#[cfg(feature = "doctest-private")]
+pub use fallback_de_ipld_dagcbor::from_slice as fallback_from_slice;
 pub mod hex;
 
 /// Limit the number of bytes that are used for pre-allocating `Vec<Cid>`s. This follows what `serde` is
@@ -27,13 +29,35 @@ fn size_hint_cautious_cid(size_hint: usize) -> usize {
 pub fn from_slice_with_fallback<'a, T: serde::de::Deserialize<'a>>(
     bytes: &'a [u8],
 ) -> anyhow::Result<T> {
-    match serde_ipld_dagcbor::from_slice(bytes) {
+    from_slice_with_fallback_opts(bytes, Strictness::Strict)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Strictness {
+    Strict,
+    AllowTrailingBytes,
+}
+
+/// Same as [`from_slice_with_fallback`], with the handling of trailing bytes chosen by `strictness`.
+pub fn from_slice_with_fallback_opts<'a, T: serde::de::Deserialize<'a>>(
+    bytes: &'a [u8],
+    strictness: Strictness,
+) -> anyhow::Result<T> {
+    let primary = match strictness {
+        Strictness::Strict => serde_ipld_dagcbor::from_slice(bytes),
+        Strictness::AllowTrailingBytes => serde::de::Deserialize::deserialize(
+            &mut serde_ipld_dagcbor::de::Deserializer::from_slice(bytes),
+        ),
+    };
+    match primary {
         Ok(v) => Ok(v),
-        Err(err) => fallback_de_ipld_dagcbor::from_slice(bytes).map_err(|fallback_err| {
-            anyhow::anyhow!(
-                "Fallback deserialization failed: {fallback_err}. Original error: {err}"
-            )
-        }),
+        Err(err) => {
+            fallback_de_ipld_dagcbor::from_slice(bytes, strictness).map_err(|fallback_err| {
+                anyhow::anyhow!(
+                    "Fallback deserialization failed: {fallback_err}. Original error: {err}"
+                )
+            })
+        }
     }
 }
 
@@ -326,6 +350,38 @@ mod tests {
             serde_json::to_string_pretty(&a).unwrap(),
             serde_json::to_string_pretty(&b).unwrap()
         );
+    }
+
+    #[rstest::rstest]
+    #[case::valid_utf8(
+        &[0x67, 0x63, 0x74, 0x68, 0x75, 0x6c, 0x68, 0x75],
+        Ipld::String("cthulhu".to_string())
+    )]
+    // Invalid UTF-8 is only decoded by the fallback deserializer.
+    #[case::invalid_utf8(
+        &[0x67, 0x63, 0x74, 0x68, 0x75, 0x6c, 0xa0, 0xa1],
+        Ipld::Bytes(vec![0x63, 0x74, 0x68, 0x75, 0x6c, 0xa0, 0xa1])
+    )]
+    fn trailing_bytes_follow_strictness(#[case] encoded: &[u8], #[case] expected: Ipld) {
+        let padded = [encoded, &[0x00]].concat();
+
+        assert_eq!(
+            from_slice_with_fallback_opts::<Ipld>(encoded, Strictness::Strict).unwrap(),
+            expected
+        );
+        assert_eq!(
+            from_slice_with_fallback_opts::<Ipld>(&padded, Strictness::AllowTrailingBytes).unwrap(),
+            expected
+        );
+
+        let err = from_slice_with_fallback_opts::<Ipld>(&padded, Strictness::Strict).unwrap_err();
+        assert!(err.to_string().contains("trailing data"), "{err}");
+    }
+
+    #[test]
+    fn default_decoding_is_strict() {
+        let padded = [to_vec(&Ipld::Integer(1)).unwrap().as_slice(), &[0x00]].concat();
+        assert!(from_slice_with_fallback::<Ipld>(&padded).is_err());
     }
 
     #[test]
