@@ -31,6 +31,8 @@
 
 - [#7931](https://github.com/ChainSafe/forest/issues/7931): Added support for the NV30 network upgrade on devnets with the `v20.0.0-rc1` actor bundle. Set its height with the `FOREST_PONDEROSA_HEIGHT` environment variable.
 
+- [#7933](https://github.com/ChainSafe/forest/issues/7933): Added NV30 _Ponderosa_ network upgrade support for calibnet. The upgrade epoch is set to `4400254` which corresponds to `2027-01-07T15:00:00Z`.
+
 ### Changed
 
 ### Removed
