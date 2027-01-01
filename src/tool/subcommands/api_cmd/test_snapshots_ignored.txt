@@ -63,6 +63,7 @@ Filecoin.NetVersion
 Filecoin.NodeStatus
 Filecoin.Shutdown
 Filecoin.StartTime
+Filecoin.StateActorTypes
 Filecoin.StateGetReceipt
 Filecoin.SyncCheckBad
 Filecoin.SyncMarkBad

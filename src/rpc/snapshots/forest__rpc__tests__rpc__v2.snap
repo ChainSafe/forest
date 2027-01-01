@@ -1607,6 +1607,25 @@ methods:
       schema:
         $ref: "#/components/schemas/RewardDistribution"
     paramStructure: by-position
+  - name: Filecoin.StateActorTypes
+    description: "Returns the builtin actor table for the selected parent state. With `StateRoot` set, the selector must be empty and that root is read directly."
+    params:
+      - name: options
+        required: true
+        schema:
+          anyOf:
+            - $ref: "#/components/schemas/StateActorTypesOptions"
+            - type: "null"
+      - name: tipsetSelector
+        required: true
+        schema:
+          $ref: "#/components/schemas/TipsetSelector"
+    result:
+      name: Filecoin.StateActorTypes.Result
+      required: true
+      schema:
+        $ref: "#/components/schemas/ActorTypes"
+    paramStructure: by-position
 components:
   schemas:
     AccountDiff:
@@ -1669,6 +1688,34 @@ components:
         - Head
         - Nonce
         - Balance
+    ActorTypes:
+      description: The builtin actor bundle used by one state tree.
+      type: object
+      properties:
+        ActorsVersion:
+          description: The major version of the builtin actors bundle.
+          type: integer
+          format: uint64
+          minimum: 0
+        Codes:
+          description: Each builtin actor type name and its code CID in this state.
+          $ref: "#/components/schemas/Map_of_Cid"
+        Manifest:
+          description: "The bundle manifest root, omitted when unknown for a historical state."
+          $ref: "#/components/schemas/Nullable_Cid"
+        ManifestData:
+          description: The block listing actor names and code CIDs.
+          $ref: "#/components/schemas/Cid"
+        StateVersion:
+          description: The format version of the state tree.
+          type: integer
+          format: uint64
+          minimum: 0
+      required:
+        - StateVersion
+        - ActorsVersion
+        - ManifestData
+        - Codes
     Address:
       type: string
     ApiEthTx:
@@ -2886,6 +2933,10 @@ components:
           $ref: "#/components/schemas/PreStateFrame"
         - description: Response object for the noop tracer.
           $ref: "#/components/schemas/NoopFrame"
+    Map_of_Cid:
+      type: object
+      additionalProperties:
+        $ref: "#/components/schemas/Cid"
     NonEmpty_Array_of_BlockHeader:
       type: array
       items:
@@ -2928,6 +2979,10 @@ components:
         - "null"
       items:
         $ref: "#/components/schemas/PoStProof"
+    Nullable_Cid:
+      anyOf:
+        - $ref: "#/components/schemas/Cid"
+        - type: "null"
     Nullable_ElectionProof:
       anyOf:
         - $ref: "#/components/schemas/ElectionProof"
@@ -3064,6 +3119,12 @@ components:
           maximum: 255
           minimum: 0
         - $ref: "#/components/schemas/SignatureType"
+    StateActorTypesOptions:
+      description: "Selects an explicit state root instead of a tipset's parent state."
+      type: object
+      properties:
+        StateRoot:
+          $ref: "#/components/schemas/Nullable_Cid"
     StateDiff:
       description: State diff containing all account changes from a transaction.
       type: object

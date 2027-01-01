@@ -3697,6 +3697,29 @@ methods:
       schema:
         $ref: "#/components/schemas/StateActorCodeCidsOutput"
     paramStructure: by-position
+  - name: Filecoin.StateActorTypes
+    description: "Returns the builtin actor table for a state. With `StateRoot` set, the tipset key must be empty; otherwise the tipset selects its parent state, defaulting to the head."
+    params:
+      - name: options
+        required: true
+        schema:
+          anyOf:
+            - $ref: "#/components/schemas/StateActorTypesOptions"
+            - type: "null"
+      - name: tipsetKey
+        required: true
+        schema:
+          type:
+            - array
+            - "null"
+          items:
+            $ref: "#/components/schemas/Cid"
+    result:
+      name: Filecoin.StateActorTypes.Result
+      required: true
+      schema:
+        $ref: "#/components/schemas/ActorTypes"
+    paramStructure: by-position
   - name: Filecoin.StateReadState
     description: Returns the state of the specified actor.
     params:
@@ -4773,6 +4796,34 @@ components:
       required:
         - Id
         - State
+    ActorTypes:
+      description: The builtin actor bundle used by one state tree.
+      type: object
+      properties:
+        ActorsVersion:
+          description: The major version of the builtin actors bundle.
+          type: integer
+          format: uint64
+          minimum: 0
+        Codes:
+          description: Each builtin actor type name and its code CID in this state.
+          $ref: "#/components/schemas/Map_of_Cid"
+        Manifest:
+          description: "The bundle manifest root, omitted when unknown for a historical state."
+          $ref: "#/components/schemas/Nullable_Cid"
+        ManifestData:
+          description: The block listing actor names and code CIDs.
+          $ref: "#/components/schemas/Cid"
+        StateVersion:
+          description: The format version of the state tree.
+          type: integer
+          format: uint64
+          minimum: 0
+      required:
+        - StateVersion
+        - ActorsVersion
+        - ManifestData
+        - Codes
     AddrInfo:
       type: object
       properties:
@@ -8172,6 +8223,12 @@ components:
         - manifest
         - bundle
         - actorCids
+    StateActorTypesOptions:
+      description: "Selects an explicit state root instead of a tipset's parent state."
+      type: object
+      properties:
+        StateRoot:
+          $ref: "#/components/schemas/Nullable_Cid"
     StateDiff:
       description: State diff containing all account changes from a transaction.
       type: object

@@ -4,17 +4,20 @@
 use super::*;
 use crate::blocks::{CachingBlockHeader, Chain4U, HeaderBuilder, RawBlockHeader};
 use crate::chain::ChainStore;
-use crate::networks::{ACTOR_BUNDLES_METADATA, ActorBundleMetadata, Height, NetworkChain};
+use crate::db::MemoryDB;
+use crate::networks::{
+    ACTOR_BUNDLES_METADATA, ActorBundleMetadata, Height, NetworkChain, devnet_bundle,
+};
 use crate::rpc::test_utils::chain_store_with_config;
-use crate::rpc::{DbImpl, RPCState};
+use crate::rpc::{DbImpl, RPCState, RpcMethodExt as _};
 use crate::shim::actors::reward::RewardDistributionError;
 use crate::shim::machine::BuiltinActor;
 use crate::shim::sector::{RegisteredPoStProofV4, RegisteredSealProofV4};
 use crate::shim::state_tree::{ActorState, StateTree, StateTreeVersion};
 use crate::state_manager::circulating_supply::GenesisInfo;
-use crate::utils::db::CborStoreExt as _;
 use fil_actors_shared::v18::builtin::reward::smooth::FilterEstimate;
 use num_traits::Zero as _;
+use openrpc_types::ParamStructure;
 use quickcheck_macros::quickcheck;
 use rstest::rstest;
 
@@ -724,6 +727,129 @@ async fn miner_power_reports_the_claim_below_the_minimum(
             miner_power: claim(quarters),
             total_power: claim(9),
             has_min_power,
+        }
+    );
+}
+
+#[test]
+fn state_actor_types_rejects_state_root_with_tipset() {
+    let options = StateActorTypesOptions {
+        state_root: Some(Cid::default()),
+    };
+    assert_eq!(
+        options.ensure_no_state_root().unwrap_err().known_code(),
+        jsonrpsee::types::error::ErrorCode::InvalidParams
+    );
+}
+
+#[test]
+fn state_actor_types_accepts_null_options_with_tipset() {
+    let (options, _) = StateActorTypes::parse_params(
+        Some(r#"[null, [{"/":"bafy2bzaceaggj3dgfq5iadyjkmk6a3aa36ikzwz3dkvttrycwd27ktn53iyay"}]]"#),
+        ParamStructure::ByPosition,
+    )
+    .unwrap();
+    options.unwrap_or_default().ensure_no_state_root().unwrap();
+}
+
+/// A version 5 root whose system actor has the given code and actor list.
+fn v5_root(store: &Arc<MemoryDB>, system_code: Cid, actor_list: Cid) -> Cid {
+    let system_state = fil_actor_system_state::v19::State {
+        builtin_actors: actor_list,
+    };
+    let head = store.put_cbor_default(&system_state).unwrap();
+    let mut tree = StateTree::new(store, StateTreeVersion::V5).unwrap();
+    tree.set_actor(
+        &Address::SYSTEM_ACTOR,
+        ActorState::new(system_code, head, TokenAmount::default(), 0, None),
+    )
+    .unwrap();
+    tree.flush().unwrap()
+}
+
+fn codes(actor_list: &[(&str, Cid)]) -> HashMap<String, Cid> {
+    actor_list
+        .iter()
+        .map(|&(name, code)| (name.to_owned(), code))
+        .collect()
+}
+
+#[test]
+fn actor_types_of_registered_v5_state_name_its_manifest() {
+    let store = Arc::new(MemoryDB::default());
+    let bundle = devnet_bundle("v19.0.1");
+    bundle.put_manifest(&store);
+    let actor_list = bundle.manifest.source_cid();
+    let root = v5_root(&store, bundle.manifest.get_system(), actor_list);
+
+    let actor_types = ActorTypesOutput::load(&store, &root).unwrap();
+
+    let list: Vec<(String, Cid)> = store.get_cbor_required(&actor_list).unwrap();
+    assert_eq!(
+        actor_types,
+        ActorTypesOutput {
+            state_version: 5,
+            actors_version: 19,
+            manifest_data: actor_list,
+            manifest: Some(bundle.bundle_cid),
+            codes: list.into_iter().collect(),
+        }
+    );
+}
+
+#[test]
+fn actor_types_of_unregistered_v5_list_take_the_version_from_the_system_code() {
+    let store = Arc::new(MemoryDB::default());
+    let system_code = devnet_bundle("v19.0.1").manifest.get_system();
+    let list = [("system", system_code)];
+    let actor_list = store.put_cbor_default(&list).unwrap();
+    let root = v5_root(&store, system_code, actor_list);
+
+    let actor_types = ActorTypesOutput::load(&store, &root).unwrap();
+
+    assert_eq!(
+        actor_types,
+        ActorTypesOutput {
+            state_version: 5,
+            actors_version: 19,
+            manifest_data: actor_list,
+            manifest: None,
+            codes: codes(&list),
+        }
+    );
+}
+
+#[test]
+fn actor_types_of_v6_state_come_from_its_actor_types() {
+    let store = Arc::new(MemoryDB::default());
+    // An unregistered bundle and version, so nothing can come from Forest's bundle metadata.
+    let list: Vec<(&str, Cid)> = devnet_bundle("v20.0.0-rc1")
+        .manifest
+        .builtin_actors()
+        .filter(|(actor, _)| *actor != BuiltinActor::PaymentChannel)
+        .map(|(actor, code)| (actor.name(), code))
+        .collect();
+    let actor_list = store.put_cbor_default(&list).unwrap();
+    let manifest = store.put_cbor_default(&(1u32, actor_list)).unwrap();
+    let actor_types = ActorTypes {
+        actors_version: 99,
+        manifest,
+    };
+    let root = StateTree::new_v6(&store, &actor_types)
+        .unwrap()
+        .flush()
+        .unwrap();
+
+    let actor_types = ActorTypesOutput::load(&store, &root).unwrap();
+
+    assert_eq!(
+        actor_types,
+        ActorTypesOutput {
+            state_version: 6,
+            actors_version: 99,
+            manifest_data: actor_list,
+            manifest: Some(manifest),
+            codes: codes(&list),
         }
     );
 }
