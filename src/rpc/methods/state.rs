@@ -319,7 +319,7 @@ impl RpcMethod<2> for StateGetActor {
     const DESCRIPTION: &'static str = "Returns the nonce and balance for the specified actor.";
 
     type Params = (Address, ApiTipsetKey);
-    type Ok = Option<ActorState>;
+    type Ok = ActorState;
 
     async fn handle(
         ctx: Ctx,
@@ -328,7 +328,11 @@ impl RpcMethod<2> for StateGetActor {
     ) -> Result<Self::Ok, ServerError> {
         let ts = ctx.chain_store().load_required_tipset_or_heaviest(&tsk)?;
         let state = ctx.state_manager.get_actor(&address, *ts.parent_state())?;
-        Ok(state)
+        if let Some(state) = state {
+            Ok(state)
+        } else {
+            Err(ServerError::new(1, "actor not found", None))
+        }
     }
 }
 
