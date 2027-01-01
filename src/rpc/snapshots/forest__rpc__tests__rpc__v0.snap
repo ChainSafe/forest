@@ -4670,6 +4670,10 @@ components:
           type: integer
           format: uint64
           minimum: 0
+        Type:
+          description: "The builtin actor type name, empty when unknown. See\n[FIP-0123](https://github.com/filecoin-project/FIPs/blob/master/FIPS/fip-0123.md)."
+          type: string
+          default: ""
       required:
         - Code
         - Head
@@ -4744,6 +4748,11 @@ components:
         Code:
           $ref: "#/components/schemas/Cid"
         State: true
+        Type:
+          description: "The builtin actor type name, omitted when unknown."
+          type:
+            - string
+            - "null"
       required:
         - Balance
         - Code

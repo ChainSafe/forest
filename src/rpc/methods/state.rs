@@ -18,7 +18,7 @@ use crate::lotus_json::{LotusJson, lotus_json_with_self};
 use crate::networks::ChainConfig;
 use crate::prelude::*;
 use crate::rpc::eth::types::CallSource;
-use crate::rpc::registry::actors_reg::load_and_serialize_actor_state;
+use crate::rpc::registry::actors_reg::{builtin_actor_type_name, load_and_serialize_actor_state};
 use crate::shim::actors::market::DealState;
 use crate::shim::actors::market::ext::MarketStateExt as _;
 use crate::shim::actors::miner::ext::DeadlineExt;
@@ -1976,6 +1976,7 @@ impl RpcMethod<2> for StateReadState {
         Ok(ApiActorState {
             balance: actor.balance.clone().into(),
             code: actor.code,
+            r#type: builtin_actor_type_name(&actor.code).map(str::to_owned),
             state: state_json,
         })
     }

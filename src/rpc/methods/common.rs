@@ -49,10 +49,10 @@ impl RpcMethod<0> for Version {
     ) -> Result<Self::Ok, ServerError> {
         // Report the API version for the endpoint actually being served, so V0
         // clients (e.g. lotus-miner over `/rpc/v0`) accept the version handshake.
-        // Values from Lotus `api/version.go`: <https://github.com/filecoin-project/lotus/blob/27abf0f16a7f2a83305910f3c2a1844764d20b75/api/version.go#L57-L58>
+        // Values from Lotus `api/version.go`: <https://github.com/filecoin-project/lotus/blob/0f18702244f30ab6e47e6ec142c43a8489c3c985/api/version.go#L57-L58>
         let api_version = match ext.get::<ApiPaths>() {
             Some(ApiPaths::V0) => ShiftingVersion::new(1, 5, 0),
-            Some(ApiPaths::V1 | ApiPaths::V2) | None => ShiftingVersion::new(2, 3, 0),
+            Some(ApiPaths::V1 | ApiPaths::V2) | None => ShiftingVersion::new(2, 4, 0),
         };
         Ok(PublicVersion {
             version: crate::utils::version::FOREST_VERSION_STRING.clone(),
