@@ -941,19 +941,18 @@ impl RpcMethod<3> for F3GetOrRenewParticipationTicket {
         _: &http::Extensions,
     ) -> Result<Self::Ok, ServerError> {
         let id = miner.id()?;
-        let previous_lease = if previous_lease_ticket.is_empty() {
-            None
-        } else {
-            Some(
-                fvm_ipld_encoding::from_slice::<F3ParticipationLease>(&previous_lease_ticket)
-                    .context("the previous lease ticket is invalid")?,
-            )
-        };
+        let network = F3GetManifest::run().await?.network_name;
+        let current_instance = F3GetProgress::run().await?.id;
         let lease = F3_LEASE_MANAGER
             .get()
             .context("F3 lease manager is not initialized")?
-            .get_or_renew_participation_lease(id, previous_lease, instances)
-            .await?;
+            .get_or_renew_participation_lease(
+                id,
+                &previous_lease_ticket,
+                instances,
+                &network,
+                current_instance,
+            )?;
         Ok(fvm_ipld_encoding::to_vec(&lease)?)
     }
 }
@@ -977,14 +976,12 @@ impl RpcMethod<1> for F3Participate {
         (lease_ticket,): Self::Params,
         _: &http::Extensions,
     ) -> Result<Self::Ok, ServerError> {
-        let lease: F3ParticipationLease =
-            fvm_ipld_encoding::from_slice(&lease_ticket).context("invalid lease ticket")?;
+        let network = F3GetManifest::run().await?.network_name;
         let current_instance = F3GetProgress::run().await?.id;
-        F3_LEASE_MANAGER
+        Ok(F3_LEASE_MANAGER
             .get()
             .context("F3 lease manager is not initialized")?
-            .participate(&lease, current_instance)?;
-        Ok(lease)
+            .participate(&lease_ticket, &network, current_instance)?)
     }
 }
 
